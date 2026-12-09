@@ -113,10 +113,8 @@ def _write_split(
 
     _rho = torch.empty((n, res, res, res), dtype=torch.float32)
     _phi = torch.empty((n, res, res, res), dtype=torch.float32)
-    # === issue#35 ===
     _cell_size = torch.empty((n, 3), dtype=torch.float32)
     _gamma = torch.empty((n,), dtype=torch.float32)
-    # === issue#35 ===
 
     params = {
         k: np.empty(n, dtype="float64") for k in _UNIFORM_KEYS + _LOG_UNIFORM_KEYS
@@ -125,12 +123,11 @@ def _write_split(
     for i in tqdm(range(n), desc=desc):
         p = _draw_params(rng, ranges)
         torch.manual_seed(seed + i)  # reproducible beam per sample
-        # issue#35: instead of rho, phi = _simulate(p, sck) use...
         rho, phi, cell_size, gamma = _simulate(p, sck)
         if not (rho.isfinite().all() and phi.isfinite().all()):
             raise ValueError(f"NaN/Inf in sample {i} ({path.name}, params={p})")
         _rho[i], _phi[i] = rho, phi
-        _cell_size[i], _gamma[i] = cell_size, gamma     # issue#35
+        _cell_size[i], _gamma[i] = cell_size, gamma 
         for k in params:
             params[k][i] = p[k]
 
@@ -138,10 +135,8 @@ def _write_split(
     with h5py.File(path, "w") as f:
         f.create_dataset("rho", data=_rho.numpy())
         f.create_dataset("phi", data=_phi.numpy())
-        # === issue#35 ===
         f.create_dataset("cell_size", data=_cell_size.numpy())
         f.create_dataset("gamma", data=_gamma.numpy())
-        # === issue#35 ===
         group = f.create_group("params")
         for k, v in params.items():
             group.create_dataset(

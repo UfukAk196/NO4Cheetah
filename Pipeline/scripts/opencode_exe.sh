@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source /software/spack/activate_spack.sh
-spack load opencode@2.2.5
+spack load opencode@2.2.1
 
 cd  ~/NO4Cheetah/Pipeline
 

@@ -46,9 +46,6 @@ train_loader, test_loaders, data_processor = load_cheetah_sc(
     n_tests=DATA["n_tests"],
     test_resolutions=DATA["test_resolutions"],
     test_batch_sizes=DATA["test_batch_sizes"],
-    # === DELETE ===
-    input_params=DATA["input_params"],
-    # === DELETE ===
     seed=SEED,
     ranges=None,
 )
