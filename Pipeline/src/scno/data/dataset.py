@@ -49,8 +49,8 @@ class CheetahH5Dataset(H5pyDataset):
 
     def __getitem__(self, idx: int) -> dict:
         assert idx < self.n_samples, f"sample {idx} of a dataset with {self.n_samples} samples"
-        rho = _log(torch.tensor(self.data["rho"][idx], dtype=torch.float32).unsqueeze(0))
-        phi = _log(torch.tensor(self.data["phi"][idx], dtype=torch.float32).unsqueeze(0))
+        rho = torch.tensor(self.data["rho"][idx], dtype=torch.float32).unsqueeze(0)
+        phi = torch.tensor(self.data["phi"][idx], dtype=torch.float32).unsqueeze(0)
         # one constant (res, res, res) channel per beam parameter like rho
         cell_size = torch.tensor(self.data["cell_size"][idx], dtype=torch.float32)[:, None, None, None].expand(-1, *rho.shape[1:])
         gamma = torch.tensor(self.data["gamma"][idx], dtype=torch.float32).reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
@@ -108,9 +108,6 @@ class CheetahDataset:
         n_tests: List[int],
         train_resolution: int,
         test_resolutions: List[int] = [32, 64],
-        # === DELETE ===
-        input_params: Sequence[str] = (),
-        # === DELETE ===
         encode_input: bool = True,
         encode_output: bool = True,
         encoding="channel-wise",
@@ -130,16 +127,11 @@ class CheetahDataset:
         )
 
         train_path = dataset_path(root_dir, "train", train_resolution)
-        # === DELETE ===
-        train_features = compute_features(train_path, input_params, n_train)
-        # === DELETE ===
-        self._train_db = CheetahH5Dataset(train_path, n_samples=n_train, features=train_features)
+        self._train_db = CheetahH5Dataset(train_path, n_samples=n_train)
         self._test_dbs = {}
         for res, n_test in zip(test_resolutions, n_tests):
             path = dataset_path(root_dir, "test", res)
-            self._test_dbs[res] = CheetahH5Dataset(
-                path, n_samples=n_test, features=compute_features(path, input_params, n_test)
-            )
+            self._test_dbs[res] = CheetahH5Dataset(path, n_samples=n_test)
 
         # Normalization (neuralop UnitGaussianNormalizer): z = (field - mean) / std, with
         # mean/std fitted on the training data only. The DataProcessor applies it to x
@@ -182,36 +174,6 @@ class CheetahDataset:
         normalizer = UnitGaussianNormalizer(dim=cls._reduce_dims(data.ndim, encoding, channel_dim))
         normalizer.fit(data)
         return normalizer
-
-    # === DELETE ===
-    @classmethod
-    def _append_features(
-        cls,
-        rho_normalizer: UnitGaussianNormalizer,
-        features: np.ndarray,
-        encoding: str,
-        channel_dim: int,
-    ) -> UnitGaussianNormalizer:
-        """Normalizer of all input channels [rho, *features]: rho's mean/std plus one
-        mean/std per feature over the training samples. A constant channel has the same
-        mean/std over samples x grid, so this equals fitting on the stacked inputs, which
-        would load the training set (1 + k) times."""
-        shape = [1] * rho_normalizer.mean.ndim
-        shape[0], shape[channel_dim] = features.shape
-        feature_normalizer = cls._fit_normalizer(
-            torch.from_numpy(features).reshape(shape), encoding, channel_dim
-        )
-        spatial = list(rho_normalizer.mean.shape)
-        spatial[channel_dim] = features.shape[1]  # per grid point for "pixel-wise"
-        mean, std = (
-            torch.cat(
-                [getattr(rho_normalizer, s), getattr(feature_normalizer, s).expand(spatial)],
-                dim=channel_dim,
-            )
-            for s in ("mean", "std")
-        )
-        return UnitGaussianNormalizer(mean=mean, std=std, dim=rho_normalizer.dim)
-    # === DELETE ===
 
     @property
     def train_db(self):
@@ -258,9 +220,6 @@ def load_cheetah_sc(
         n_tests=n_tests,
         train_resolution=train_resolution,
         test_resolutions=test_resolutions,
-        # === DELETE ===
-        input_params=input_params,
-        # === DELETE ===
         encode_input=encode_input,
         encode_output=encode_output,
         encoding=encoding,
