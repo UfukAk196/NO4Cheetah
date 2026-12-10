@@ -30,8 +30,7 @@ DEFAULT_RANGES: dict[str, dict[str, float]] = {
     "energy": {"min": 5.0e6, "max": 1.5e7},
     "total_charge": {"min": 1.0e-10, "max": 2.0e-9}, #TODO: prob. too big; Jan & Christian check it
     "n_particles": {"min": 1.0e6, "max": 1.0e6},
-} #TODO: send Ranges to Alex for more variing beams
-#TODO: pull latest cheetah commit with distgen stuff
+}
 
 _LOG_UNIFORM_KEYS = ("energy", "total_charge")
 _UNIFORM_KEYS = ("n_particles", "sigma_x", "sigma_y", "sigma_tau")
@@ -91,13 +90,13 @@ def _simulate(params: dict, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.T
     beam = _build_beam(params)
     grid_dimensions, cell_size = _grid(beam, sck)
     xp = beam.to_xyz_pxpypz()
-    #TODO: gamma = beam.relativistic_gamma
+    gamma = beam.relativistic_gamma     #issue#35: get gamma
 
     nx, ny, nz = sck.grid_shape
     rho = sck._array_rho(beam, xp, cell_size, grid_dimensions)[..., :nx, :ny, :nz][0]
     phi = sck._solve_poisson_equation(beam, xp, cell_size, grid_dimensions)[0]
-    return rho.float(), phi.float() #TODO:, cell_size.float(), gamma.float() try params from dataset first before experimenting with cell_size and gamma as inputs for TFNO
-                                    #TODO: maybe also return the grid_dimensions and cell_size for normalization and/ or loss calculation
+    return rho.float(), phi.float(), cell_size.float(), gamma.float() # issue#35: added cell_size and gamma to return
+        #TODO: maybe also use cell_size and gamma for normalization and/ or loss calculation
 
 
 def _write_split(
@@ -114,22 +113,21 @@ def _write_split(
 
     _rho = torch.empty((n, res, res, res), dtype=torch.float32)
     _phi = torch.empty((n, res, res, res), dtype=torch.float32)
-    #TODO:_cell_size = torch.empty((n, 3), dtype=torch.float32)
-    #TODO:_gamma = torch.empty((n,), dtype=torch.float32)
+    _cell_size = torch.empty((n, 3), dtype=torch.float32)
+    _gamma = torch.empty((n,), dtype=torch.float32)
 
     params = {
-        k: np.empty(n, dtype="float64") for k in _UNIFORM_KEYS #+ _LOG_UNIFORM_KEYS
+        k: np.empty(n, dtype="float64") for k in _UNIFORM_KEYS + _LOG_UNIFORM_KEYS
     }
 
     for i in tqdm(range(n), desc=desc):
         p = _draw_params(rng, ranges)
         torch.manual_seed(seed + i)  # reproducible beam per sample
-        rho, phi = _simulate(p, sck)
-        #TODO: rho, phi, cell_size, gamma = _simulate(p, sck)
+        rho, phi, cell_size, gamma = _simulate(p, sck)
         if not (rho.isfinite().all() and phi.isfinite().all()):
             raise ValueError(f"NaN/Inf in sample {i} ({path.name}, params={p})")
         _rho[i], _phi[i] = rho, phi
-        #TODO: _cell_size[i], _gamma[i] = cell_size, gamma
+        _cell_size[i], _gamma[i] = cell_size, gamma 
         for k in params:
             params[k][i] = p[k]
 
@@ -137,8 +135,8 @@ def _write_split(
     with h5py.File(path, "w") as f:
         f.create_dataset("rho", data=_rho.numpy())
         f.create_dataset("phi", data=_phi.numpy())
-        #TODO:f.create_dataset("cell_size", data=_cell_size.numpy())
-        #TODO:f.create_dataset("gamma", data=_gamma.numpy())
+        f.create_dataset("cell_size", data=_cell_size.numpy())
+        f.create_dataset("gamma", data=_gamma.numpy())
         group = f.create_group("params")
         for k, v in params.items():
             group.create_dataset(

@@ -17,17 +17,6 @@ from .generate import dataset_path, generate_cheetah_sc
 
 ELECTRON_MASS_EV = m_e * c**2 / e  # as cheetah's ``Species("electron").mass_eV``
 
-# Beam parameters that can be added to rho as constant input channels (``input_params``),
-# each computed from the ``params`` group of a file: (N,) arrays -> (N,). Besides rho,
-# ``SpaceChargeKick._solve_poisson_equation`` depends only on the cell size (sigmas) and
-# gamma (energy). Sigmas are log-uniform in the data, hence their log.
-FEATURES = {
-    "sigma_x": lambda p: p["sigma_x"],
-    "sigma_y": lambda p: p["sigma_y"],
-    "sigma_tau": lambda p: p["sigma_tau"],
-    "gamma": lambda p: p["energy"] / ELECTRON_MASS_EV,  # as ``beam.relativistic_gamma``
-}
-
 # log and exp rho and phi respectively for pre- and postprocessing
 def _log(data):   # rho >= 0, ~57% zeros and phi > 0 (min ~ e^5.3),
     return torch.log(data + EPS)
@@ -35,27 +24,10 @@ def _log(data):   # rho >= 0, ~57% zeros and phi > 0 (min ~ e^5.3),
 def _exp(data):
     return torch.exp(data)
 
-
-def compute_features(
-    path: Union[Path, str], input_params: Sequence[str], n_samples: int = None
-) -> np.ndarray | None:
-    """The ``input_params`` of the first ``n_samples`` samples of a file, (N, k) float32,
-    in raw (not normalized) units; ``None`` if ``input_params`` is empty."""
-    if not input_params:
-        return None
-    unknown = set(input_params) - set(FEATURES)
-    if unknown:
-        raise ValueError(f"unknown input_params {sorted(unknown)}, known: {list(FEATURES)}")
-    with h5py.File(str(path), "r") as f:
-        params = {k: f["params"][k][:n_samples] for k in f["params"]}
-    return np.stack([FEATURES[k](params) for k in input_params], axis=-1).astype("float32")
-
-
 class CheetahH5Dataset(H5pyDataset):
-    """One .h5 file of ``generate.py``: sample ``{"x": [rho, *features], "y": phi}``, of
-    shapes (1 + k, res, res, res) and (1, res, res, res), i.e. with the channel dim the
-    model expects. Each of the k beam parameters in ``features`` (one row per sample,
-    see ``compute_features``) becomes a constant channel.
+    """One .h5 file of ``generate.py``: sample ``{"x": [rho, cell_size, gamma], "y": phi}``, of
+    shapes (5, res, res, res) and (1, res, res, res), i.e. with the channel dim the
+    model expects.
 
     neuralop's ``H5pyDataset`` is written for 2D data: its ``resolution`` argument only
     picks a subsampling step for the first two spatial axes of the 1024^2 Navier-Stokes
@@ -67,7 +39,6 @@ class CheetahH5Dataset(H5pyDataset):
         self,
         data_path: Union[Path, str],
         n_samples: int = None,
-        features: np.ndarray | None = None,
     ):
         self.data_path = data_path
         self._data = None
@@ -75,23 +46,21 @@ class CheetahH5Dataset(H5pyDataset):
             with h5py.File(str(data_path), "r") as f:
                 n_samples = f["rho"].shape[0]
         self.n_samples = n_samples
-        self.features = None if features is None else torch.from_numpy(features)
 
     def __getitem__(self, idx: int) -> dict:
         assert idx < self.n_samples, f"sample {idx} of a dataset with {self.n_samples} samples"
         rho = _log(torch.tensor(self.data["rho"][idx], dtype=torch.float32).unsqueeze(0))
         phi = _log(torch.tensor(self.data["phi"][idx], dtype=torch.float32).unsqueeze(0))
-        if self.features is None:
-            return {"x": rho, "y": phi}
-        # one constant (res, res, res) channel per beam parameter, behind rho
-        channels = self.features[idx][:, None, None, None].expand(-1, *rho.shape[1:])
-        return {"x": torch.cat([rho, channels]), "y": phi}
+        # one constant (res, res, res) channel per beam parameter like rho
+        cell_size = torch.tensor(self.data["cell_size"][idx], dtype=torch.float32)[:, None, None, None].expand(-1, *rho.shape[1:])
+        gamma = torch.tensor(self.data["gamma"][idx], dtype=torch.float32).reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
+        return {"x": torch.cat([rho, cell_size, gamma]), "y": phi}
 
 
 class CheetahDataset:
     """
     CheetahDataset stores data from the Cheetah simulation: input is the 3D charge
-    density rho plus optionally beam parameters as constant channels (``input_params``),
+    density rho plus 3D-cell_sizes and gamma as constant channels,
     output the 3D potential phi, all on the same (res, res, res) grid, in physical units
     as written by ``generate.py``.
 
@@ -110,8 +79,6 @@ class CheetahDataset:
         resolution of data for training set
     test_resolutions : List[int], optional
         resolution of data for testing sets, by default [32, 64]
-    input_params : Sequence[str], optional
-        names in ``FEATURES`` added as input channels behind rho, by default () (rho only)
     encode_input : bool, optional
         whether to normalize all input channels in the DataProcessor, by default True
     encode_output : bool, optional
@@ -141,7 +108,9 @@ class CheetahDataset:
         n_tests: List[int],
         train_resolution: int,
         test_resolutions: List[int] = [32, 64],
+        # === DELETE ===
         input_params: Sequence[str] = (),
+        # === DELETE ===
         encode_input: bool = True,
         encode_output: bool = True,
         encoding="channel-wise",
@@ -161,7 +130,9 @@ class CheetahDataset:
         )
 
         train_path = dataset_path(root_dir, "train", train_resolution)
+        # === DELETE ===
         train_features = compute_features(train_path, input_params, n_train)
+        # === DELETE ===
         self._train_db = CheetahH5Dataset(train_path, n_samples=n_train, features=train_features)
         self._test_dbs = {}
         for res, n_test in zip(test_resolutions, n_tests):
@@ -177,14 +148,13 @@ class CheetahDataset:
         in_normalizer = out_normalizer = None
         if encode_input or encode_output:
             with h5py.File(train_path, "r") as f:
-                x_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
+                rho_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
+                cell_size_train = torch.from_numpy(f["cell_size"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])
+                gamma_train = torch.from_numpy(f["gamma"][:n_train])[:, None, None, None, None].expand(-1, 1, *rho_train.shape[2:])
+                x_train = torch.cat([rho_train, cell_size_train, gamma_train], dim=channel_dim)
                 y_train = _log(torch.from_numpy(f["phi"][:n_train]).unsqueeze(channel_dim))
         if encode_input:
             in_normalizer = self._fit_normalizer(x_train, encoding, channel_dim)
-            if train_features is not None:
-                in_normalizer = self._append_features(
-                    in_normalizer, train_features, encoding, channel_dim
-                )
         if encode_output:
             out_normalizer = self._fit_normalizer(y_train, encoding, channel_dim)
 
@@ -213,6 +183,7 @@ class CheetahDataset:
         normalizer.fit(data)
         return normalizer
 
+    # === DELETE ===
     @classmethod
     def _append_features(
         cls,
@@ -240,6 +211,7 @@ class CheetahDataset:
             for s in ("mean", "std")
         )
         return UnitGaussianNormalizer(mean=mean, std=std, dim=rho_normalizer.dim)
+    # === DELETE ===
 
     @property
     def train_db(self):
@@ -270,7 +242,6 @@ def load_cheetah_sc(
     data_root=DATA_DIR,
     train_resolution=32,
     test_resolutions=[32, 64],
-    input_params=(),
     encode_input=True,
     encode_output=True,
     encoding="channel-wise",
@@ -287,7 +258,9 @@ def load_cheetah_sc(
         n_tests=n_tests,
         train_resolution=train_resolution,
         test_resolutions=test_resolutions,
+        # === DELETE ===
         input_params=input_params,
+        # === DELETE ===
         encode_input=encode_input,
         encode_output=encode_output,
         encoding=encoding,

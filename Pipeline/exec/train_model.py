@@ -46,7 +46,6 @@ train_loader, test_loaders, data_processor = load_cheetah_sc(
     n_tests=DATA["n_tests"],
     test_resolutions=DATA["test_resolutions"],
     test_batch_sizes=DATA["test_batch_sizes"],
-    input_params=DATA["input_params"],
     seed=SEED,
     ranges=None,
 )
@@ -62,7 +61,8 @@ n_layers = 2, n_modes = 13, weight decay = 1.6767e-6
 
 model = TFNO(
     n_modes=(5, 5, 5),
-    in_channels=1 + len(DATA["input_params"]),  # rho + one channel per beam parameter
+    # issue#35: instead of in_channels=1 + len(DATA["input_params"]),  # rho + one channel per beam parameter
+    in_channels=5,  # rho + cell_size (x, y, tau) + gamma
     out_channels=1,
     hidden_channels=16,
     n_layers=3,
@@ -72,7 +72,7 @@ model = model.to(device)
 
 # Count and display the number of parameters
 n_params = count_model_params(model)
-print(f"\nOur model has {n_params} parameters.")
+print(f"\nModel has {n_params} parameters.")
 sys.stdout.flush()
 
 optimizer = AdamW(model.parameters(), lr=1.0e-3, weight_decay=1.0e-3)
@@ -93,7 +93,7 @@ l2loss = LpLoss(d=3, p=2)
 train_loss = h1loss
 eval_losses = {"h1": h1loss, "l2": l2loss}      # to check, whether gradients pay more into h1loss or not
 
-epochs = 2000  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
+epochs = 100  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
 eval_intv_div = 10 if epochs < 10000 else 100 # log every x epochs
 
 print("\n### MODEL ###\n", model)
