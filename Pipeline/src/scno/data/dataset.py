@@ -35,27 +35,25 @@ class CheetahH5Dataset(H5pyDataset):
     replaced; the lazy h5 file handle (``data``) and ``__len__`` are inherited.
     """
 
-    def __init__(
-        self,
-        data_path: Union[Path, str],
-        n_samples: int = None,
-    ):
+    def __init__(self, data_path, n_samples=None):
         self.data_path = data_path
-        self._data = None
-        if n_samples is None:
-            with h5py.File(str(data_path), "r") as f:
-                n_samples = f["rho"].shape[0]
-        self.n_samples = n_samples
+        with h5py.File(str(data_path), "r") as f:
+            n = n_samples or f["rho"].shape[0]
+            self.rho = torch.tensor(f["rho"][:n], dtype=torch.float32)
+            self.phi = torch.tensor(f["phi"][:n], dtype=torch.float32)
+            self.cell_size = torch.tensor(f["cell_size"][:n], dtype=torch.float32)
+            self.gamma = torch.tensor(f["gamma"][:n], dtype=torch.float32)
+        self.n_samples = n
 
-    def __getitem__(self, idx: int) -> dict:
-        assert idx < self.n_samples, f"sample {idx} of a dataset with {self.n_samples} samples"
-        rho = torch.tensor(self.data["rho"][idx], dtype=torch.float32).unsqueeze(0)
-        phi = torch.tensor(self.data["phi"][idx], dtype=torch.float32).unsqueeze(0)
-        # one constant (res, res, res) channel per beam parameter like rho
-        cell_size = torch.tensor(self.data["cell_size"][idx], dtype=torch.float32)[:, None, None, None].expand(-1, *rho.shape[1:])
-        gamma = torch.tensor(self.data["gamma"][idx], dtype=torch.float32).reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
+    def __len__(self):
+        return self.n_samples
+
+    def __getitem__(self, idx):
+        rho = self.rho[idx].unsqueeze(0)
+        phi = self.phi[idx].unsqueeze(0)
+        cell_size = self.cell_size[idx][:, None, None, None].expand(-1, *rho.shape[1:])
+        gamma = self.gamma[idx].reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
         return {"x": torch.cat([rho, cell_size, gamma]), "y": phi}
-
 
 class CheetahDataset:
     """
@@ -188,6 +186,13 @@ class CheetahDataset:
         return self._data_processor
 
 class LogExpDataProcessor(DefaultDataProcessor):
+    def preprocess(self, data_dict, batched=True):
+        # the normalizers are fitted on log rho / log phi, so log here before normalizing
+        x = data_dict["x"]
+        data_dict["x"] = torch.cat([_log(x[:, :1]), x[:, 1:]], dim=1)
+        data_dict["y"] = _log(data_dict["y"])
+        return super().preprocess(data_dict, batched)
+
     def postprocess(self, output, data_dict):
         output, data_dict = super().postprocess(output, data_dict)  # z-score -> log phi
         if not self.training:
@@ -209,6 +214,8 @@ def load_cheetah_sc(
     encoding="channel-wise",
     channel_dim=1,
     num_workers=0,
+    pin_memory=False,
+    persistent_workers=False,
     seed=0,
     ranges=None,
 ):
@@ -233,8 +240,8 @@ def load_cheetah_sc(
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
-        pin_memory=True,
-        persistent_workers=False,
+        pin_memory=pin_memory,
+        persistent_workers=persistent_workers,
     )
 
     test_loaders = {}
@@ -244,8 +251,8 @@ def load_cheetah_sc(
             batch_size=test_bsize,
             shuffle=False,
             num_workers=num_workers,
-            pin_memory=True,
-            persistent_workers=False,
+            pin_memory=pin_memory,
+            persistent_workers=persistent_workers,
         )
 
     return train_loader, test_loaders, dataset.data_processor

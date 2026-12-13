@@ -35,7 +35,12 @@ from scno.utils.common import new_run_id, print_data_settings
 run = new_run_id(*RUN_DIRS)
 print(f"Run: {run}")
 print_data_settings(DATA)
-device = "cuda" if torch.cuda.is_available() else "cpu"
+if torch.cuda.is_available():
+    device = "cuda"
+    num_workers = 4
+else:
+    device = "cpu"
+    num_workers = 0
 
 # Data; input x = [rho, *DATA["input_params"]]. Normalization: every input channel and phi
 # -> (field - mean) / std over the training samples and the grid (encode_input=True,
@@ -46,6 +51,9 @@ train_loader, test_loaders, data_processor = load_cheetah_sc(
     n_tests=DATA["n_tests"],
     test_resolutions=DATA["test_resolutions"],
     test_batch_sizes=DATA["test_batch_sizes"],
+    num_workers=num_workers,
+    pin_memory=torch.cuda.is_available(),
+    persistent_workers=num_workers > 0,
     seed=SEED,
     ranges=None,
 )
@@ -137,6 +145,8 @@ def record_eval(epoch, eval_metrics):
 
 
 trainer.log_training, trainer.log_eval = record_training, record_eval
+
+print(next(iter(train_loader)).device)
 
 trainer.train(
     train_loader=train_loader,

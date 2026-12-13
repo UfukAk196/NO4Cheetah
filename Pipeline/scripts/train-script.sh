@@ -6,7 +6,10 @@
 #SBATCH --constraint=A100
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --gres=gpu:1     
+#SBATCH --mem=64G        
+#SBATCH --time=72:00:00
 
 # usage, from Pipeline/ (logs go to scripts/, relative to the submit dir):
 #    sbatch scripts/train-script.sh
@@ -17,7 +20,7 @@ module load maxwell conda/3.9          # pytorch-Modul raus
 . conda-init
 conda activate no4cheetah
 
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 PY="$CONDA_PREFIX/bin/python"          # Python fest verdrahten, egal was im PATH rumfliegt
 echo "Python: $PY"
