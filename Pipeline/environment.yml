@@ -15,5 +15,6 @@ channels:
 dependencies:
   - python=3.12
   - pip
+  - h5py>=3.10     # bugs out with pip
   - pip:
       - -e .       # scno + alle Abhaengigkeiten aus pyproject.toml

@@ -41,7 +41,7 @@ class CheetahH5Dataset(H5pyDataset):
             n = n_samples or f["rho"].shape[0]
             self.rho = torch.tensor(f["rho"][:n], dtype=torch.float32)
             self.phi = torch.tensor(f["phi"][:n], dtype=torch.float32)
-            self.cell_size = torch.tensor(f["cell_size"][:n], dtype=torch.float32)
+            self.grid_dimensions = torch.tensor(f["grid_dimensions"][:n], dtype=torch.float32)
             self.gamma = torch.tensor(f["gamma"][:n], dtype=torch.float32)
         self.n_samples = n
 
@@ -51,14 +51,14 @@ class CheetahH5Dataset(H5pyDataset):
     def __getitem__(self, idx):
         rho = self.rho[idx].unsqueeze(0)
         phi = self.phi[idx].unsqueeze(0)
-        cell_size = self.cell_size[idx][:, None, None, None].expand(-1, *rho.shape[1:])
+        grid_dimensions = self.grid_dimensions[idx][:, None, None, None].expand(-1, *rho.shape[1:])
         gamma = self.gamma[idx].reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
-        return {"x": torch.cat([rho, cell_size, gamma]), "y": phi}
+        return {"x": torch.cat([rho, grid_dimensions, gamma]), "y": phi}
 
 class CheetahDataset:
     """
     CheetahDataset stores data from the Cheetah simulation: input is the 3D charge
-    density rho plus 3D-cell_sizes and gamma as constant channels,
+    density rho plus 3D-grid_dimensions and gamma as constant channels,
     output the 3D potential phi, all on the same (res, res, res) grid, in physical units
     as written by ``generate.py``.
 
@@ -139,10 +139,11 @@ class CheetahDataset:
         if encode_input or encode_output:
             with h5py.File(train_path, "r") as f:
                 rho_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
-                cell_size_train = torch.from_numpy(f["cell_size"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])   #TODO: beachten, dass cell_sizes entsprechend Auflösung verkleinert werden und damit auch rho proportional verkleinert, was Modell bei Zero-Shot nicht berücksichtigt
+                grid_dimensions_train = torch.from_numpy(f["grid_dimensions"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])
+                #DONE: grid_dimensions statt cell_size verwended, da wenn Auflösung erhöht wurde, phi proportional verkleinert, was Modell bei Zero-Shot nicht berücksichtigt
                 gamma_train = torch.from_numpy(f["gamma"][:n_train])[:, None, None, None, None].expand(-1, 1, *rho_train.shape[2:])
                 
-                x_train = torch.cat([rho_train, cell_size_train, gamma_train], dim=channel_dim)
+                x_train = torch.cat([rho_train, grid_dimensions_train, gamma_train], dim=channel_dim)
                 
                 y_train = _log(torch.from_numpy(f["phi"][:n_train]).unsqueeze(channel_dim))
         if encode_input:

@@ -11,7 +11,6 @@ requires-python = ">=3.10,<3.13"
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
-    "h5py>=3.10",
     "matplotlib>=3.8",
     "plotly",
     "tqdm",
@@ -22,7 +21,9 @@ dependencies = [
     "pandas",
     "wandb>=0.16",
     "optuna>=4.0",
-    "distgen",
+    # only if distgen is used for beam generation:
+    #"pytao",
+    #"distgen",
     "pytest",
     "pytest-mock",
 ]

@@ -72,7 +72,7 @@ def _build_beam(params: dict) -> ParticleBeam:
 
 def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.Tensor]:
     """(grid_dimensions, cell_size), both (1, 3), as in ``SpaceChargeKick.track``."""
-    grid_dimensions = torch.stack(
+    grid_dimensions = torch.stack(   #TODO: optionally apply jitter on grid_extent (arbitrary anyway), so model learns sth from sigmas
         [
             sck.grid_extent_x * beam.sigma_x,
             sck.grid_extent_y * beam.sigma_y,
@@ -80,7 +80,7 @@ def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch
         ],
         dim=-1,
     )
-    cell_size = (        #TODO: ggf. jitter auf cell_size anwenden, damit Modell etwas lernen kann
+    cell_size = (       
         2
         * grid_dimensions
         / torch.tensor(
@@ -100,7 +100,7 @@ def _simulate(params: dict, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.T
     nx, ny, nz = sck.grid_shape
     rho = sck._array_rho(beam, xp, cell_size, grid_dimensions)[..., :nx, :ny, :nz][0]
     phi = sck._solve_poisson_equation(beam, xp, cell_size, grid_dimensions)[0]
-    return rho.float(), phi.float(), cell_size.float(), gamma.float()    #TODO: maybe also use cell_size and gamma for normalization and/ or loss calculation
+    return rho.float(), phi.float(), grid_dimensions.float(), gamma.float()    #DONE: use grid_dimensions instead of cell_size, to be resolution-invariant (caused by grid_shape)
 
 
 def _write_split(
@@ -117,7 +117,7 @@ def _write_split(
 
     _rho = torch.empty((n, res, res, res), dtype=torch.float32)
     _phi = torch.empty((n, res, res, res), dtype=torch.float32)
-    _cell_size = torch.empty((n, 3), dtype=torch.float32)
+    _grid_dimensions = torch.empty((n, 3), dtype=torch.float32)
     _gamma = torch.empty((n,), dtype=torch.float32)
 
     params = {
@@ -127,11 +127,11 @@ def _write_split(
     for i in tqdm(range(n), desc=desc):
         p = _draw_params(rng, ranges)
         torch.manual_seed(seed + i)  # reproducible beam per sample
-        rho, phi, cell_size, gamma = _simulate(p, sck)
+        rho, phi, grid_dimensions, gamma = _simulate(p, sck)
         if not (rho.isfinite().all() and phi.isfinite().all()):
             raise ValueError(f"NaN/Inf in sample {i} ({path.name}, params={p})")
         _rho[i], _phi[i] = rho, phi
-        _cell_size[i], _gamma[i] = cell_size, gamma 
+        _grid_dimensions[i], _gamma[i] = grid_dimensions, gamma
         for k in params:
             params[k][i] = p[k]
 
@@ -139,7 +139,7 @@ def _write_split(
     with h5py.File(path, "w") as f:
         f.create_dataset("rho", data=_rho.numpy())
         f.create_dataset("phi", data=_phi.numpy())
-        f.create_dataset("cell_size", data=_cell_size.numpy())
+        f.create_dataset("grid_dimensions", data=_grid_dimensions.numpy())
         f.create_dataset("gamma", data=_gamma.numpy())
         group = f.create_group("params")
         for k, v in params.items():

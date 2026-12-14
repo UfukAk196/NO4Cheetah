@@ -69,9 +69,8 @@ n_layers = 2, n_modes = 13, weight decay = 1.6767e-6
 
 model = TFNO(
     n_modes=(5, 5, 5),
-    # issue#35: instead of in_channels=1 + len(DATA["input_params"]),  # rho + one channel per beam parameter
-    in_channels=5,  # rho + cell_size (x, y, tau) + gamma
-    out_channels=1,
+    in_channels=5,      # rho + cell_size (x, y, tau) + gamma
+    out_channels=1,     # phi
     hidden_channels=16,
     n_layers=3,
     domain_padding=0.25,
