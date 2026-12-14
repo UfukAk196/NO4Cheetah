@@ -23,17 +23,18 @@ from tqdm import tqdm
 DATASET_NAME = "cheetah_sc"
 
 # Beam parameter bounds: sigmas log-uniform, the rest uniform (``_draw_params``).
+# operation ranges for XFEL
 DEFAULT_RANGES: dict[str, dict[str, float]] = {
-    "sigma_x": {"min": 5.0e-6, "max": 1.5e-3},
-    "sigma_y": {"min": 5.0e-6, "max": 1.5e-3},
-    "sigma_tau": {"min": 1.0e-3, "max": 5.0e-3},
-    "energy": {"min": 5.0e6, "max": 1.5e7},
-    "total_charge": {"min": 1.0e-10, "max": 2.0e-9}, #TODO: prob. too big; Jan & Christian check it
+    "sigma_x": {"min": 1.0e-6, "max": 1.0e-3},           # [m]
+    "sigma_y": {"min": 1.0e-6, "max": 1.0e-3},           # [m]
+    "sigma_tau": {"min": 1.0e-6, "max": 1.0e-3},         # [m]
+    "energy": {"min": 1.0e6, "max": 50.0e6},             # [eV]
+    "total_charge": {"min": 1.0e-12, "max": 250.0e-12},  # [C]; TODO: prob. too big; Jan & Christian check it
     "n_particles": {"min": 1.0e6, "max": 1.0e6},
 }
 
-_LOG_UNIFORM_KEYS = ("energy", "total_charge")
-_UNIFORM_KEYS = ("n_particles", "sigma_x", "sigma_y", "sigma_tau")
+_LOG_UNIFORM_KEYS = ("sigma_x", "sigma_y", "sigma_tau", "energy", "total_charge")
+_UNIFORM_KEYS = ("n_particles")
 
 
 def dataset_path(root: str | Path, kind: str, res: int) -> Path:
@@ -64,6 +65,10 @@ def _build_beam(params: dict) -> ParticleBeam:
         total_charge=torch.tensor([float(params["total_charge"])]),
     )
 
+#TODO: _build_beam ParticleBeam.from_astra
+# 1. 10 für Tests
+# 2. ggf. 1000 für Training
+
 
 def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.Tensor]:
     """(grid_dimensions, cell_size), both (1, 3), as in ``SpaceChargeKick.track``."""
@@ -75,7 +80,7 @@ def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch
         ],
         dim=-1,
     )
-    cell_size = (
+    cell_size = (        #TODO: ggf. jitter auf cell_size anwenden, damit Modell etwas lernen kann
         2
         * grid_dimensions
         / torch.tensor(
@@ -90,13 +95,12 @@ def _simulate(params: dict, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.T
     beam = _build_beam(params)
     grid_dimensions, cell_size = _grid(beam, sck)
     xp = beam.to_xyz_pxpypz()
-    gamma = beam.relativistic_gamma     #issue#35: get gamma
+    gamma = beam.relativistic_gamma
 
     nx, ny, nz = sck.grid_shape
     rho = sck._array_rho(beam, xp, cell_size, grid_dimensions)[..., :nx, :ny, :nz][0]
     phi = sck._solve_poisson_equation(beam, xp, cell_size, grid_dimensions)[0]
-    return rho.float(), phi.float(), cell_size.float(), gamma.float() # issue#35: added cell_size and gamma to return
-        #TODO: maybe also use cell_size and gamma for normalization and/ or loss calculation
+    return rho.float(), phi.float(), cell_size.float(), gamma.float()    #TODO: maybe also use cell_size and gamma for normalization and/ or loss calculation
 
 
 def _write_split(

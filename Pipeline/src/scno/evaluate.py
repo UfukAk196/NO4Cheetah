@@ -147,8 +147,8 @@ def field_to_beam(field, cell_size, k: float) -> ParticleBeam | None:
     return ParticleBeam(particles, energy=torch.tensor(1e9))
 
 
-def plot_field_comparison(
-    fields: dict,
+def plot_field_comparison(    #TODO: gebe auch sigmas/ cell_sizes und gamma je sample
+    fields: dict,             #TODO: gebe Verhältnisse max(phi_GT)/ max(phi_pred) je sample aus
     cell_size,
     title="",
     name="fields",

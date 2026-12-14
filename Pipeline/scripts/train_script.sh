@@ -7,12 +7,11 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --gres=gpu:1     
 #SBATCH --mem=64G        
 #SBATCH --time=72:00:00
 
 # usage, from Pipeline/ (logs go to scripts/, relative to the submit dir):
-#    sbatch scripts/train-script.sh
+#    sbatch scripts/train_script.sh
 
 source /etc/profile.d/modules.sh
 module purge
@@ -29,6 +28,6 @@ echo "Python: $PY"
 export MPLBACKEND=Agg               # headless matplotlib: plt.show() must not block on a compute node
 
 cd "$SLURM_SUBMIT_DIR"             # run from the submit dir, so the relative paths below resolve
-[ -f exec/train_model.py ] || { echo "Submit from Pipeline/: sbatch scripts/train-script.sh" >&2; exit 1; }
+[ -f exec/train_model.py ] || { echo "Submit from Pipeline/: sbatch scripts/train_script.sh" >&2; exit 1; }
 
 "$PY" exec/train_model.py      # train, generating missing data first

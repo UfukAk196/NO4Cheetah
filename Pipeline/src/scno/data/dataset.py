@@ -18,7 +18,7 @@ from .generate import dataset_path, generate_cheetah_sc
 ELECTRON_MASS_EV = m_e * c**2 / e  # as cheetah's ``Species("electron").mass_eV``
 
 # log and exp rho and phi respectively for pre- and postprocessing
-def _log(data):   # rho >= 0, ~57% zeros and phi > 0 (min ~ e^5.3),
+def _log(data):   # rho >= 0
     return torch.log(data + EPS)
 
 def _exp(data):
@@ -139,9 +139,11 @@ class CheetahDataset:
         if encode_input or encode_output:
             with h5py.File(train_path, "r") as f:
                 rho_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
-                cell_size_train = torch.from_numpy(f["cell_size"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])
+                cell_size_train = torch.from_numpy(f["cell_size"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])   #TODO: beachten, dass cell_sizes entsprechend Auflösung verkleinert werden und damit auch rho proportional verkleinert, was Modell bei Zero-Shot nicht berücksichtigt
                 gamma_train = torch.from_numpy(f["gamma"][:n_train])[:, None, None, None, None].expand(-1, 1, *rho_train.shape[2:])
+                
                 x_train = torch.cat([rho_train, cell_size_train, gamma_train], dim=channel_dim)
+                
                 y_train = _log(torch.from_numpy(f["phi"][:n_train]).unsqueeze(channel_dim))
         if encode_input:
             in_normalizer = self._fit_normalizer(x_train, encoding, channel_dim)

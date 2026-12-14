@@ -100,7 +100,7 @@ def suggest(trial: optuna.Trial) -> tuple[dict, dict]:
     """
     n_modes = trial.suggest_int("n_modes", 3, DATA["train_resolution"] // 2)
     model_kwargs = {
-        "in_channels": 1 + len(DATA["input_params"]),  # rho + one channel per beam parameter
+        "in_channels": 5,  # rho + cell_size (x, y, tau) + gamma
         "out_channels": 1,
         "n_modes": (n_modes,) * 3,
         "hidden_channels": trial.suggest_int("hidden_channels", 2, 16, log=True),
@@ -120,7 +120,12 @@ def suggest(trial: optuna.Trial) -> tuple[dict, dict]:
 
 
 def work(run: str) -> None:
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if torch.cuda.is_available():
+        device = "cuda"
+        num_workers = 4
+    else:
+        device = "cpu"
+        num_workers = 0
     # Loaded once per worker, not per trial. The data exists already (`generate`), so
     # load_cheetah_sc does not write anything here.
     print_data_settings(DATA)
@@ -130,7 +135,9 @@ def work(run: str) -> None:
         n_tests=TUNE_N_TESTS,
         test_resolutions=DATA["test_resolutions"],
         test_batch_sizes=DATA["test_batch_sizes"],
-        input_params=DATA["input_params"],
+        num_workers=num_workers,
+        pin_memory=torch.cuda.is_available(),
+        persistent_workers=num_workers > 0,
         seed=SEED,
         ranges=None,
     )
