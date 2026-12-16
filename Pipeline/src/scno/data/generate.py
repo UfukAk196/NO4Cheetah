@@ -34,7 +34,7 @@ DEFAULT_RANGES: dict[str, dict[str, float]] = {
 }
 
 _LOG_UNIFORM_KEYS = ("sigma_x", "sigma_y", "sigma_tau", "energy", "total_charge")
-_UNIFORM_KEYS = ("n_particles")
+_UNIFORM_KEYS = ("n_particles",)
 
 
 def dataset_path(root: str | Path, kind: str, res: int) -> Path:
