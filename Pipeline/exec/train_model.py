@@ -100,7 +100,7 @@ l2loss = LpLoss(d=3, p=2)
 train_loss = h1loss
 eval_losses = {"h1": h1loss, "l2": l2loss}      # to check, whether gradients pay more into h1loss or not
 
-epochs = 1000  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
+epochs = 500  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
 eval_intv_div = 10 if epochs < 10000 else 100 # log every x epochs
 
 print("\n### MODEL ###\n", model)

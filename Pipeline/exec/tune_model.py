@@ -46,10 +46,10 @@ from scno.data.dataset import load_cheetah_sc
 from scno.evaluate import _save_figures
 from scno.utils.common import existing_runs, new_run_id, print_data_settings
 
-TUNE_N_TRAIN = 1000
-TUNE_N_TESTS = [125, 125]
+TUNE_N_TRAIN = 400
+TUNE_N_TESTS = [50, 50]
 N_TRIALS = 100  # finished (complete + pruned) trials over all workers
-TUNE_EPOCHS = int(1e6)  # max_resource of the Hyperband pruner
+TUNE_EPOCHS = int(1e3)  # max_resource of the Hyperband pruner
 TUNE_EVAL_INTERVAL = 10 if TUNE_EPOCHS < 1000 else 100 # log every x epochs
 
 # Data as in train_model.py
