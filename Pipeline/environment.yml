@@ -1,10 +1,16 @@
 # local environment as well as for Maxwell Cluster.
-# Conda only installs the right python version. Everything else is provided via pip from pyproject.toml.
+# Split without duplicates:
+#   - environment.yml : everything available on conda-forge (installed FIRST)
+#   - pyproject.toml  : only what conda can't provide (Cheetah fork, neuraloperator, torch) -> pip, installed LAST
+# New package? On conda-forge -> add here. Otherwise -> pyproject.toml.
 #
-#   conda env create -f environment.yml      # first set up                         
-#   conda env update -f environment.yml      # after every change of this file or pyproject.toml
-#   source conda init zsh                        # acitvate conda in shell
+#   conda env create -f environment.yml      # first set up
+#   conda env remove -n no4cheetah && conda env create -f environment.yml
+#                                            # after changes to the conda list below (recreate, don't update: conda after pip breaks things)
+#   pip install -e .                         # after changes to pyproject.toml only (env activated)
+#   conda init zsh                           # once per machine, then open a new shell
 #   conda activate no4cheetah                # to check environment
+#   kaleido_get_chrome                       # once per machine/env: Chrome for plotly static export (kaleido>=1)
 #   python -c "import torch; print(torch.cuda.is_available())"    # check whether pytorch-gpu is available
 #   conda deactivate                         # if in base: leave conda prompt; if in any other env: go back to base
 name: no4cheetah
@@ -15,6 +21,25 @@ channels:
 dependencies:
   - python=3.12
   - pip
-  - h5py>=3.10     # bugs out with pip
+  # numerics / io
+  - numpy>=1.26
+  - scipy>=1.11
+  - h5py>=3.10          # bugs out with pip
+  - pandas
+  # plotting
+  - matplotlib>=3.8
+  - plotly>=6.1.1       # required by kaleido v1
+  - python-kaleido>=1   # pip name: kaleido; static image export
+  # experiment tracking / hpo
+  - wandb>=0.16
+  - optuna>=4.0
+  # tooling
+  - tqdm
+  - ipykernel
+  - pytest
+  - pytest-mock
+  # only if distgen is used for beam generation (conda only, pytao needs Bmad/Tao):
+  # - pytao
+  # - distgen
   - pip:
-      - -e .       # scno + alle Abhaengigkeiten aus pyproject.toml
+      - -e .            # scno + pip-only dependencies from pyproject.toml

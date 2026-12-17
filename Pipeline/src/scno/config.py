@@ -36,9 +36,9 @@ SEED = 0
 
 # Data settings
 DATA = {
-    "n_train": 100000,
+    "n_train": 10000,    # max. is 1e4; after 1e5 memory issues in maxwell cluster arise
     "batch_size": 128,
-    "n_tests": [12500, 12500],
+    "n_tests": [1250, 1250],
     "train_resolution": 32,
     "test_resolutions": [32, 64],  # tuning only needs the training resolution
     "test_batch_sizes": [64, 64],

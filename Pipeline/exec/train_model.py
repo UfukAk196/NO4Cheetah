@@ -61,19 +61,19 @@ data_processor = data_processor.to(device)
 torch.manual_seed(SEED)
 
 """
-2026-11-09_02 Optuna study best results:
-domain padding = 0.125, epochs 39740 -> 40000
-hidden channels = 12, learning rate = 2.81e-3,
-n_layers = 2, n_modes = 13, weight decay = 1.6767e-6
+2026-12-14_04 Optuna study best results:
+domain padding = 0.2, epochs 2700 -> 3000,
+hidden channels = 11, learning rate = 1.72e-2,
+n_layers = 5, n_modes = 4, weight decay = 5.41e-5
 """
 
 model = TFNO(
-    n_modes=(5, 5, 5),
+    n_modes=(4, 4, 4),
     in_channels=5,      # rho + cell_size (x, y, tau) + gamma
     out_channels=1,     # phi
-    hidden_channels=16,
-    n_layers=3,
-    domain_padding=0.25,
+    hidden_channels=11,
+    n_layers=5,
+    domain_padding=0.2,
 )
 model = model.to(device)
 
@@ -82,7 +82,7 @@ n_params = count_model_params(model)
 print(f"\nModel has {n_params} parameters.")
 sys.stdout.flush()
 
-optimizer = AdamW(model.parameters(), lr=1.0e-3, weight_decay=1.0e-3)
+optimizer = AdamW(model.parameters(), lr=2.0e-2, weight_decay=5.0e-5)
 
 b_scheduler = False
 if b_scheduler:
@@ -100,7 +100,7 @@ l2loss = LpLoss(d=3, p=2)
 train_loss = h1loss
 eval_losses = {"h1": h1loss, "l2": l2loss}      # to check, whether gradients pay more into h1loss or not
 
-epochs = 500  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
+epochs = 2000  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
 eval_intv_div = 10 if epochs < 10000 else 100 # log every x epochs
 
 print("\n### MODEL ###\n", model)

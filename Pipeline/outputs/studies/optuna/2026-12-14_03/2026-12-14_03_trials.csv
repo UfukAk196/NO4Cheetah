@@ -1,0 +1,5 @@
+number,state,value,last_epoch,duration_s,n_modes
+0,FAIL,,,0.203408,5
+1,FAIL,,,0.093528,16
+2,FAIL,,,0.220417,16
+3,FAIL,,,0.049591,15
