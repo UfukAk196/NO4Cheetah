@@ -5,12 +5,17 @@ Checks:
 - ``x``/``y`` shapes (N, res, res, res), dtype float32, no NaN/Inf
 - train and test samples do not overlap
 - a second call on existing data is a no-op
+- every file in ``root/astra/`` becomes one sample of ``cheetah_sc_astra_{res}.h5``
 """
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 import h5py
 import numpy as np
+import pytest
 
 from scno.data.generate import DATASET_NAME, dataset_path, generate_cheetah_sc
 
@@ -46,7 +51,7 @@ def test_file_contents_and_shapes(tmp_path, small_ranges):
 
     for kind, res, n in (("train", 16, 4), ("test", 16, 2), ("test", 32, 2)):
         with h5py.File(dataset_path(tmp_path, kind, res), "r") as f:
-            assert set(f.keys()) == {"rho", "phi", "params"}
+            assert set(f.keys()) == {"rho", "phi", "grid_dimensions", "gamma", "params"}
             for key in ("rho", "phi"):
                 assert f[key].shape == (n, res, res, res), (key, f[key].shape)
                 assert f[key].dtype == np.float32
@@ -67,3 +72,24 @@ def test_second_call_is_noop(tmp_path, small_ranges):
     _generate(tmp_path, small_ranges)
     again = _generate(tmp_path, small_ranges)
     assert again == []
+
+
+# Cheetah's own Astra example, from the clone (the installed package ships no tests/)
+ASTRA_EXAMPLE = (
+    Path(__file__).parents[4]
+    / "Cheetah repos/cheetah-accelerator/tests/resources/ACHIP_EA1_2021.1351.001"
+)
+
+
+def test_astra_split(tmp_path, small_ranges):
+    if not ASTRA_EXAMPLE.exists():
+        pytest.skip(f"Astra example not found: {ASTRA_EXAMPLE}")
+    (tmp_path / "astra").mkdir()
+    shutil.copy(ASTRA_EXAMPLE, tmp_path / "astra")
+    _generate(tmp_path, small_ranges)
+
+    for res in (16, 32):
+        with h5py.File(dataset_path(tmp_path, "astra", res), "r") as f:
+            assert f["rho"].shape == f["phi"].shape == (1, res, res, res)
+            assert np.isfinite(f["rho"][:]).all() and np.isfinite(f["phi"][:]).all()
+            assert f["source"].asstr()[0] == ASTRA_EXAMPLE.name

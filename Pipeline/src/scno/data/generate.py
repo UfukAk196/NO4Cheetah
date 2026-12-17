@@ -2,6 +2,8 @@
 
 Writes exactly the files ``H5pyDataset`` reads:
     {root}/cheetah_sc_train_{train_res}.h5   and   {root}/cheetah_sc_test_{res}.h5
+plus, if ``{root}/astra/`` holds Astra beam files, {root}/cheetah_sc_astra_{res}.h5 for
+every test resolution (one sample per Astra file).
 
 Each file holds ``rho`` and ``phi``, both ``(N, nx, ny, nz)`` float32 with no
 channel dim, plus a ``params`` group (cheap, makes every sample reproducible). The
@@ -65,10 +67,10 @@ def _build_beam(params: dict) -> ParticleBeam:
         total_charge=torch.tensor([float(params["total_charge"])]),
     )
 
-#TODO: _build_beam ParticleBeam.from_astra
-# 1. 10 für Tests
-# 2. ggf. 1000 für Training
-
+def _build_astra_beam(path: Path) -> ParticleBeam:
+    """Beam (batch (1,)) of one Astra file. ``from_astra`` returns an unbatched beam
+    (particles (num_particles, 7)); ``[None]`` adds the batch dim ``_simulate`` expects."""
+    return ParticleBeam.from_astra(str(path))[None]
 
 def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.Tensor]:
     """(grid_dimensions, cell_size), both (1, 3), as in ``SpaceChargeKick.track``."""
@@ -90,9 +92,9 @@ def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch
     return grid_dimensions, cell_size
 
 
-def _simulate(params: dict, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.Tensor]:
-    """(rho, phi) for one sample, mirroring ``SpaceChargeKick.track`` blocks 2-7."""
-    beam = _build_beam(params)
+def _simulate(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, ...]:
+    """(rho, phi, grid_dimensions, gamma) of one beam (batch (1,)), mirroring
+    ``SpaceChargeKick.track`` blocks 2-7."""
     grid_dimensions, cell_size = _grid(beam, sck)
     xp = beam.to_xyz_pxpypz()
     gamma = beam.relativistic_gamma
@@ -102,7 +104,6 @@ def _simulate(params: dict, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.T
     phi = sck._solve_poisson_equation(beam, xp, cell_size, grid_dimensions)[0]
     return rho.float(), phi.float(), grid_dimensions.float(), gamma.float()    #DONE: use grid_dimensions instead of cell_size, to be resolution-invariant (caused by grid_shape)
 
-
 def _write_split(
     path: Path,
     n: int,
@@ -110,8 +111,12 @@ def _write_split(
     seed: int,
     ranges: dict,
     desc: str,
+    astra_files: list[Path] | None = None,
 ) -> Path:
-    """Generates ``n`` samples at resolution ``res`` and writes them to ``path``."""
+    """Generates ``n`` samples at resolution ``res`` and writes them to ``path``: beams
+    drawn within ``ranges``, or, if ``astra_files`` is given, one beam per Astra file
+    (then ``seed`` and ``ranges`` are unused, and a ``source`` dataset holds the file
+    names in sample order)."""
     sck = SpaceChargeKick(effect_length=torch.tensor(0.0), grid_shape=(res, res, res))
     rng = np.random.default_rng(seed)
 
@@ -125,9 +130,16 @@ def _write_split(
     }
 
     for i in tqdm(range(n), desc=desc):
-        p = _draw_params(rng, ranges)
-        torch.manual_seed(seed + i)  # reproducible beam per sample
-        rho, phi, grid_dimensions, gamma = _simulate(p, sck)
+        if astra_files is None:
+            p = _draw_params(rng, ranges)
+            torch.manual_seed(seed + i)  # reproducible beam per sample
+            beam = _build_beam(p)
+        else:
+            beam = _build_astra_beam(astra_files[i])
+            # nothing is drawn: record the parameters measured on the Astra beam instead
+            p = {k: float(getattr(beam, k)) for k in _LOG_UNIFORM_KEYS}
+            p["n_particles"] = beam.num_particles
+        rho, phi, grid_dimensions, gamma = _simulate(beam, sck)
         if not (rho.isfinite().all() and phi.isfinite().all()):
             raise ValueError(f"NaN/Inf in sample {i} ({path.name}, params={p})")
         _rho[i], _phi[i] = rho, phi
@@ -146,6 +158,9 @@ def _write_split(
             group.create_dataset(
                 k, data=v.astype("int64") if k == "n_particles" else v
             )
+        if astra_files is not None:
+            names = [a.name for a in astra_files]
+            f.create_dataset("source", data=np.array(names, dtype=h5py.string_dtype()))
     return path
 
 
@@ -174,7 +189,9 @@ def generate_cheetah_sc(
     Only files that are absent or hold fewer than the requested number of samples
     are (re)written, so a call on existing data is a no-op. Train and test samples
     never overlap: each file uses its own seed (``seed`` for train, ``seed + 1 + j``
-    for test file ``j``).
+    for test file ``j``). Every file in ``root/astra/`` (if it exists) is loaded with
+    ``ParticleBeam.from_astra`` and written as one sample of
+    ``cheetah_sc_astra_{res}.h5`` per test resolution, in sorted file-name order.
 
     Returns the paths of the files that were written.
     """
@@ -211,6 +228,28 @@ def generate_cheetah_sc(
                     seed + 1 + j,
                     ranges,
                     desc=f"test @ {res}",
+                )
+            )
+
+    # every file in root/astra is one sample, at every test resolution
+    astra_dir = Path(root) / "astra"
+    astra_files = sorted(
+        a for a in astra_dir.glob("*") if a.is_file() and not a.name.startswith(".")
+    )
+    for res in test_resolutions:
+        astra_path = dataset_path(root, "astra", res)
+        # shortcut: only the file count is checked, so replacing an Astra file by another
+        # keeps the stale .h5; delete cheetah_sc_astra_*.h5 by hand then
+        if astra_files and not _has_samples(astra_path, len(astra_files)):
+            written.append(
+                _write_split(
+                    astra_path,
+                    len(astra_files),
+                    res,
+                    seed,
+                    ranges,
+                    desc=f"astra @ {res}",
+                    astra_files=astra_files,
                 )
             )
 
