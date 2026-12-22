@@ -2,8 +2,8 @@
 
 Writes exactly the files ``H5pyDataset`` reads:
     {root}/cheetah_sc_train_{train_res}.h5   and   {root}/cheetah_sc_test_{res}.h5
-plus, if ``{root}/astra/`` holds Astra beam files, {root}/cheetah_sc_astra_{res}.h5 for
-every test resolution (one sample per Astra file).
+plus, for evaluation only (``generate_astra``), {root}/cheetah_sc_astra_{bundle}_{res}.h5
+with one sample per ``{root}/astra/{bundle}/*.astra.gz`` file.
 
 Each file holds ``rho`` and ``phi``, both ``(N, nx, ny, nz)`` float32 with no
 channel dim, plus a ``params`` group (cheap, makes every sample reproducible). The
@@ -189,9 +189,7 @@ def generate_cheetah_sc(
     Only files that are absent or hold fewer than the requested number of samples
     are (re)written, so a call on existing data is a no-op. Train and test samples
     never overlap: each file uses its own seed (``seed`` for train, ``seed + 1 + j``
-    for test file ``j``). Every file in ``root/astra/`` (if it exists) is loaded with
-    ``ParticleBeam.from_astra`` and written as one sample of
-    ``cheetah_sc_astra_{res}.h5`` per test resolution, in sorted file-name order.
+    for test file ``j``). Astra beams are not part of it: see ``generate_astra``.
 
     Returns the paths of the files that were written.
     """
@@ -231,26 +229,25 @@ def generate_cheetah_sc(
                 )
             )
 
-    # every file in root/astra is one sample, at every test resolution
-    astra_dir = Path(root) / "astra"
-    astra_files = sorted(
-        a for a in astra_dir.glob("*") if a.is_file() and not a.name.startswith(".")
-    )
-    for res in test_resolutions:
-        astra_path = dataset_path(root, "astra", res)
+    return written
+
+
+def generate_astra(root: str | Path, bundle: str, resolutions: list[int]) -> dict[int, Path]:
+    """``{res: path}`` of ``cheetah_sc_astra_{bundle}_{res}.h5``, one sample per
+    ``root/astra/{bundle}/*.astra.gz`` (``ParticleBeam.from_astra``) in sorted file-name
+    order, plus a ``source`` dataset with the file names. Missing files are written first.
+    """
+    astra_files = sorted((Path(root) / "astra" / bundle).glob("*.astra.gz"))
+    if not astra_files:
+        raise FileNotFoundError(f"no *.astra.gz in {Path(root) / 'astra' / bundle}")
+    paths = {}
+    for res in resolutions:
+        path = paths[res] = dataset_path(root, f"astra_{Path(bundle).name}", res)
         # shortcut: only the file count is checked, so replacing an Astra file by another
         # keeps the stale .h5; delete cheetah_sc_astra_*.h5 by hand then
-        if astra_files and not _has_samples(astra_path, len(astra_files)):
-            written.append(
-                _write_split(
-                    astra_path,
-                    len(astra_files),
-                    res,
-                    seed,
-                    ranges,
-                    desc=f"astra @ {res}",
-                    astra_files=astra_files,
-                )
+        if not _has_samples(path, len(astra_files)):
+            _write_split(
+                path, len(astra_files), res, seed=0, ranges=None,
+                desc=f"astra {bundle} @ {res}", astra_files=astra_files,
             )
-
-    return written
+    return paths

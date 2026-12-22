@@ -5,11 +5,13 @@ Checks:
 - ``x``/``y`` shapes (N, res, res, res), dtype float32, no NaN/Inf
 - train and test samples do not overlap
 - a second call on existing data is a no-op
-- every file in ``root/astra/`` becomes one sample of ``cheetah_sc_astra_{res}.h5``
+- every ``root/astra/<bundle>/*.astra.gz`` becomes one sample of
+  ``cheetah_sc_astra_<bundle>_{res}.h5``, other files are ignored
 """
 
 from __future__ import annotations
 
+import gzip
 import shutil
 from pathlib import Path
 
@@ -17,7 +19,7 @@ import h5py
 import numpy as np
 import pytest
 
-from scno.data.generate import DATASET_NAME, dataset_path, generate_cheetah_sc
+from scno.data.generate import DATASET_NAME, dataset_path, generate_astra, generate_cheetah_sc
 
 
 def _generate(tmp_path, ranges, seed=7):
@@ -81,15 +83,19 @@ ASTRA_EXAMPLE = (
 )
 
 
-def test_astra_split(tmp_path, small_ranges):
+def test_generate_astra(tmp_path):
     if not ASTRA_EXAMPLE.exists():
         pytest.skip(f"Astra example not found: {ASTRA_EXAMPLE}")
-    (tmp_path / "astra").mkdir()
-    shutil.copy(ASTRA_EXAMPLE, tmp_path / "astra")
-    _generate(tmp_path, small_ranges)
+    bundle = tmp_path / "astra" / "bundle"
+    bundle.mkdir(parents=True)
+    with open(ASTRA_EXAMPLE, "rb") as src, gzip.open(bundle / "achip.astra.gz", "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    (bundle / "README.md").write_text("not a beam")  # must be ignored
 
+    paths = generate_astra(tmp_path, "bundle", [16, 32])
     for res in (16, 32):
-        with h5py.File(dataset_path(tmp_path, "astra", res), "r") as f:
+        assert paths[res] == dataset_path(tmp_path, "astra_bundle", res)
+        with h5py.File(paths[res], "r") as f:
             assert f["rho"].shape == f["phi"].shape == (1, res, res, res)
             assert np.isfinite(f["rho"][:]).all() and np.isfinite(f["phi"][:]).all()
-            assert f["source"].asstr()[0] == ASTRA_EXAMPLE.name
+            assert f["source"].asstr()[0] == "achip.astra.gz"

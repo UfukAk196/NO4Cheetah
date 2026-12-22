@@ -10,8 +10,7 @@ Every run gets an ID ``<date>_<NN>`` and writes to ``outputs/``:
     models/final_model_data_processor.pt   the fitted normalizer, for evaluate_model.py
     figures/<RUN>/loss_curves.png          loss curves (plot_losses)
     tables/<RUN>/history.csv               losses at the logged epochs
-    + the evaluation of evaluate_model.py (trained vs. zero-shot resolution) in the
-      same run folders
+Evaluate the model afterwards on Astra beams: python exec/evaluate_model.py BUNDLE
 
 Call: python exec/train_model.py
 """
@@ -26,7 +25,6 @@ from neuralop.models import TFNO
 from neuralop.training import AdamW
 from neuralop.utils import count_model_params
 
-from evaluate_model import main as evaluate_run
 from scno.config import FIGURES_DIR, MODELS_DIR, RUN_DIRS, TABLES_DIR, SEED, DATA
 from scno.data.dataset import load_cheetah_sc
 from scno.evaluate import plot_losses
