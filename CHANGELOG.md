@@ -18,6 +18,7 @@
 - Add a distributed Optuna hyperparameter search (``exec/tune_model.py`` with the ``create``/``generate``/``work``/``report`` commands, TPE + Hyperband pruning on the H1 test loss, journal-file storage) and the Slurm scripts ``train-script.sh`` and ``tune-script.sh`` for Maxwell
 - Record the neuralop ``Trainer``'s per-epoch metrics into ``history.csv`` and plot the training and evaluation loss curves (``plot_losses``)
 - Evaluate potential and force as relative L2, including zero-shot super-resolution on a larger grid, and plot φ ground truth vs. prediction as projections and central cuts through Cheetah's ``ParticleBeam.plot_distribution``
+- Generate ``cheetah_sc_astra_{res}.h5`` for every test resolution from the Astra beam files in ``data/astra/`` (one sample per file, loaded with ``ParticleBeam.from_astra``, file names in a ``source`` dataset, measured beam parameters in ``params``)
 
 ### 🐛 Bug fixes
 

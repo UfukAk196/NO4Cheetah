@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Sequence, Union
+from typing import List, Union
 
 import h5py
 import numpy as np
@@ -105,7 +105,7 @@ class CheetahDataset:
         n_train: int,
         n_tests: List[int],
         train_resolution: int,
-        test_resolutions: List[int] = [32, 64],
+        test_resolutions: List[int],
         encode_input: bool = True,
         encode_output: bool = True,
         encoding="channel-wise",
@@ -114,6 +114,10 @@ class CheetahDataset:
         ranges=None,
     ):
         root_dir = Path(root_dir)
+
+        if test_resolutions is None:
+            test_resolutions = [train_resolution, train_resolution * 2]  # for zero-shot evaluation
+
         generate_cheetah_sc(
             root=root_dir,
             n_train=n_train,
