@@ -40,9 +40,8 @@ class CheetahH5Dataset(H5pyDataset):
         with h5py.File(str(data_path), "r") as f:
             n = n_samples or f["rho"].shape[0]
             self.rho = torch.tensor(f["rho"][:n], dtype=torch.float32)
+            self.igf = torch.tensor(f["igf"][:n], dtype=torch.float32)
             self.phi = torch.tensor(f["phi"][:n], dtype=torch.float32)
-            self.grid_dimensions = torch.tensor(f["grid_dimensions"][:n], dtype=torch.float32)
-            self.gamma = torch.tensor(f["gamma"][:n], dtype=torch.float32)
         self.n_samples = n
 
     def __len__(self):
@@ -50,10 +49,9 @@ class CheetahH5Dataset(H5pyDataset):
 
     def __getitem__(self, idx):
         rho = self.rho[idx].unsqueeze(0)
+        igf = self.igf[idx].unsqueeze(0)
         phi = self.phi[idx].unsqueeze(0)
-        grid_dimensions = self.grid_dimensions[idx][:, None, None, None].expand(-1, *rho.shape[1:])
-        gamma = self.gamma[idx].reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
-        return {"x": torch.cat([rho, grid_dimensions, gamma]), "y": phi}
+        return {"x": torch.cat([rho, igf]), "y": phi}
 
 class CheetahDataset:
     """
@@ -143,12 +141,13 @@ class CheetahDataset:
         if encode_input or encode_output:
             with h5py.File(train_path, "r") as f:
                 rho_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
-                grid_dimensions_train = torch.from_numpy(f["grid_dimensions"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])
-                #DONE: grid_dimensions statt cell_size verwended, da wenn Auflösung erhöht wurde, phi proportional verkleinert, was Modell bei Zero-Shot nicht berücksichtigt
-                gamma_train = torch.from_numpy(f["gamma"][:n_train])[:, None, None, None, None].expand(-1, 1, *rho_train.shape[2:])
+
+                igf_train = torch.from_numpy(f["igf"][:n_train]).unsqueeze(channel_dim)
+                power = torch.log(torch.max(igf_train))  # power for decimal scaling
+                igf_train = igf_train / 10**power
+                igf_train = _log(igf_train)
                 
-                x_train = torch.cat([rho_train, grid_dimensions_train, gamma_train], dim=channel_dim)
-                
+                x_train = torch.cat([rho_train, igf_train], dim=channel_dim)
                 y_train = _log(torch.from_numpy(f["phi"][:n_train]).unsqueeze(channel_dim))
         if encode_input:
             in_normalizer = self._fit_normalizer(x_train, encoding, channel_dim)
@@ -196,7 +195,13 @@ class LogExpDataProcessor(DefaultDataProcessor):
     def preprocess(self, data_dict, batched=True):
         # the normalizers are fitted on log rho / log phi, so log here before normalizing
         x = data_dict["x"]
-        data_dict["x"] = torch.cat([_log(x[:, :1]), x[:, 1:]], dim=1)
+        rho = x[:, :1]
+
+        igf = x[:, 1:]
+        power = torch.log(torch.max(igf))  # power for decimal scaling
+        igf = igf / 10**power
+
+        data_dict["x"] = torch.cat([_log(rho), _log(igf)], dim=1)
         data_dict["y"] = _log(data_dict["y"])
         return super().preprocess(data_dict, batched)
 

@@ -93,16 +93,17 @@ def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch
 
 
 def _simulate(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, ...]:
-    """(rho, phi, grid_dimensions, gamma) of one beam (batch (1,)), mirroring
+    """(rho, phi, igf) of one beam (batch (1,)), mirroring
     ``SpaceChargeKick.track`` blocks 2-7."""
     grid_dimensions, cell_size = _grid(beam, sck)
     xp = beam.to_xyz_pxpypz()
-    gamma = beam.relativistic_gamma
-
     nx, ny, nz = sck.grid_shape
+
     rho = sck._array_rho(beam, xp, cell_size, grid_dimensions)[..., :nx, :ny, :nz][0]
+    igf = sck._integrated_green_function(beam, cell_size)[..., :nx, :ny, :nz][0]
     phi = sck._solve_poisson_equation(beam, xp, cell_size, grid_dimensions)[0]
-    return rho.float(), phi.float(), grid_dimensions.float(), gamma.float()    #DONE: use grid_dimensions instead of cell_size, to be resolution-invariant (caused by grid_shape)
+    
+    return rho.float(), phi.float(), igf.float()
 
 def _write_split(
     path: Path,
@@ -122,8 +123,7 @@ def _write_split(
 
     _rho = torch.empty((n, res, res, res), dtype=torch.float32)
     _phi = torch.empty((n, res, res, res), dtype=torch.float32)
-    _grid_dimensions = torch.empty((n, 3), dtype=torch.float32)
-    _gamma = torch.empty((n,), dtype=torch.float32)
+    _igf = torch.empty((n, res, res, res), dtype=torch.float32)
 
     params = {
         k: np.empty(n, dtype="float64") for k in _UNIFORM_KEYS + _LOG_UNIFORM_KEYS
@@ -139,11 +139,14 @@ def _write_split(
             # nothing is drawn: record the parameters measured on the Astra beam instead
             p = {k: float(getattr(beam, k)) for k in _LOG_UNIFORM_KEYS}
             p["n_particles"] = beam.num_particles
-        rho, phi, grid_dimensions, gamma = _simulate(beam, sck)
-        if not (rho.isfinite().all() and phi.isfinite().all()):
+
+        rho, phi, igf = _simulate(beam, sck)
+
+        if not (rho.isfinite().all() and igf.isfinite().all() and phi.isfinite().all()):
             raise ValueError(f"NaN/Inf in sample {i} ({path.name}, params={p})")
-        _rho[i], _phi[i] = rho, phi
-        _grid_dimensions[i], _gamma[i] = grid_dimensions, gamma
+        
+        _rho[i], _igf[i], _phi[i] = rho, igf, phi
+        
         for k in params:
             params[k][i] = p[k]
 
@@ -151,13 +154,14 @@ def _write_split(
     with h5py.File(path, "w") as f:
         f.create_dataset("rho", data=_rho.numpy())
         f.create_dataset("phi", data=_phi.numpy())
-        f.create_dataset("grid_dimensions", data=_grid_dimensions.numpy())
-        f.create_dataset("gamma", data=_gamma.numpy())
+        f.create_dataset("igf", data=_igf.numpy())
+
         group = f.create_group("params")
         for k, v in params.items():
             group.create_dataset(
                 k, data=v.astype("int64") if k == "n_particles" else v
             )
+
         if astra_files is not None:
             names = [a.name for a in astra_files]
             f.create_dataset("source", data=np.array(names, dtype=h5py.string_dtype()))

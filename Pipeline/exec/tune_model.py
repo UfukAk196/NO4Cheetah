@@ -100,7 +100,7 @@ def suggest(trial: optuna.Trial) -> tuple[dict, dict]:
     """
     n_modes = trial.suggest_int("n_modes", 3, DATA["train_resolution"] // 2)
     model_kwargs = {
-        "in_channels": 5,  # rho + cell_size (x, y, tau) + gamma
+        "in_channels": 2,  # rho + igf
         "out_channels": 1,
         "n_modes": (n_modes,) * 3,
         "hidden_channels": trial.suggest_int("hidden_channels", 2, 16, log=True),

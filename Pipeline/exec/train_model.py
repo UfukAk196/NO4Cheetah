@@ -67,7 +67,7 @@ n_layers = 5, n_modes = 4, weight decay = 5.41e-5
 
 model = TFNO(
     n_modes=(4, 4, 4),
-    in_channels=5,      # rho + cell_size (x, y, tau) + gamma
+    in_channels=2,      # rho + igf
     out_channels=1,     # phi
     hidden_channels=11,
     n_layers=5,
@@ -98,7 +98,7 @@ l2loss = LpLoss(d=3, p=2)
 train_loss = h1loss
 eval_losses = {"h1": h1loss, "l2": l2loss}      # to check, whether gradients pay more into h1loss or not
 
-epochs = 2000  # TODO: goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
+epochs = 2000  # TODO: initial goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
 eval_intv_div = 10 if epochs < 10000 else 100 # log every x epochs
 
 print("\n### MODEL ###\n", model)
