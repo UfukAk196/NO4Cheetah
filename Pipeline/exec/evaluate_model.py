@@ -80,7 +80,16 @@ def main(bundle: str, run: str | None = None) -> int:
 
     gaussian = bundle == "gaussian"
     if gaussian:  # for testing new functions etc.: the from_parameters test files of training
-        _, test_loaders, _ = load_cheetah_sc(**DATA, encode_output=False)
+        _, test_loaders, _ = load_cheetah_sc(
+            n_train=1,
+            n_tests=DATA["n_tests"],
+            batch_size=1,
+            test_batch_sizes=DATA["test_batch_sizes"],
+            data_root=DATA_DIR,
+            train_resolution=DATA["train_resolution"],
+            test_resolutions=DATA["test_resolutions"],
+            encode_input=False,
+            encode_output=False)
         datasets = {res: loader.dataset for res, loader in test_loaders.items()}
         sources = [f"test_{i}" for i in range(max(len(d) for d in datasets.values()))]
     else:  # default: Astra beams
