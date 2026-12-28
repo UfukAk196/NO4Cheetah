@@ -66,12 +66,12 @@ n_layers = 5, n_modes = 4, weight decay = 5.41e-5
 """
 
 model = TFNO(
-    n_modes=(4, 4, 4),
+    n_modes=(5, 5, 5),
     in_channels=2,      # rho + igf
     out_channels=1,     # phi
-    hidden_channels=11,
-    n_layers=5,
-    domain_padding=0.2,
+    hidden_channels=16,
+    n_layers=3,
+    domain_padding=0.125,
 )
 model = model.to(device)
 
@@ -80,7 +80,7 @@ n_params = count_model_params(model)
 print(f"\nModel has {n_params} parameters.")
 sys.stdout.flush()
 
-optimizer = AdamW(model.parameters(), lr=2.0e-2, weight_decay=5.0e-5)
+optimizer = AdamW(model.parameters(), lr=1.0e-3, weight_decay=1.0e-3)
 
 b_scheduler = False
 if b_scheduler:

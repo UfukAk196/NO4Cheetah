@@ -42,9 +42,10 @@ import pandas as pd
 import torch
 from neuralop.models import TFNO
 
+from cheetah.accelerator import SpaceChargeKick
 from scno.config import DATA, DATA_DIR, FIGURES_DIR, MODELS_DIR, SEED, TABLES_DIR
 from scno.data.dataset import CheetahH5Dataset, load_cheetah_sc
-from scno.data.generate import _build_beam, _build_astra_beam, generate_astra
+from scno.data.generate import _build_beam, _build_astra_beam, generate_astra, _grid
 from scno.evaluate import _save_figures, evaluate, plot_central_cut, plot_field_comparison, predict
 from scno.utils.common import existing_runs
 
@@ -71,7 +72,7 @@ def main(bundle: str, run: str | None = None) -> int:
     if manifest.exists():
         print(f"Best checkpoint at epoch: {torch.load(manifest).get('epoch')}")
 
-    in_channels = 5
+    in_channels = 2
     if model.in_channels != in_channels:
         raise ValueError(
             f"model has {model.in_channels} input channels,"
@@ -127,8 +128,13 @@ def main(bundle: str, run: str | None = None) -> int:
 
     for res, dataset in datasets.items():
         for i in range(min(N_PLOTS, len(dataset))):
-            # as in generate._grid: cell_size = 2 * grid_dimensions / grid_shape
-            cell_size = 2 * dataset.grid_dimensions[i] / res
+            # for generate._grid: cell_size = 2 * grid_dimensions / grid_shape
+            with h5py.File(dataset.data_path, "r") as f:
+                params  = {k: f["params"][k][i] for k in f["params"]}
+            beam = beam = _build_beam(params)
+            sck = SpaceChargeKick(effect_length=torch.tensor(0.0), grid_shape=(res, res, res))
+            cell_size = _grid(beam, sck)[1][0]    # (1, 3) -> (3,)
+            
             item = dataset[i]
             with torch.no_grad():
                 pred = predict(model, torch.utils.data.default_collate([item]), data_processor)
