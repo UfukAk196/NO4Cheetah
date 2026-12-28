@@ -6,7 +6,6 @@ import torch
 from scno.config import DATA, DATA_DIR, SEED
 from scno.data.dataset import load_cheetah_sc
 from scno.data.generate import dataset_path
-from scno.utils.common import EPS
 
 if torch.cuda.is_available():
     device = "cuda"
@@ -29,24 +28,21 @@ data_processor = data_processor.to(device)
 # igf straight from the test file at the training resolution (same as the rho/phi histograms)
 res = DATA["test_resolutions"][0]
 with h5py.File(dataset_path(DATA_DIR, "test", res), "r") as f:
-    igf = f["igf"][: DATA["n_tests"][0]].flatten()
+    igf = f["igf"][: DATA["n_tests"][0]]
+igf_hat = (igf / igf.mean(axis=(1, 2, 3), keepdims=True)).flatten()
+igf = igf.flatten()
 
-# log(igf + EPS) is NaN for igf < -EPS, so check the sign first
 print(f"igf: n={igf.size}, min={igf.min():.3e}, max={igf.max():.3e}, "
       f"mean={igf.mean():.3e}, median={np.median(igf):.3e}, std={igf.std():.3e}")
 print(f"negative: {(igf < 0).sum()}, zero: {(igf == 0).sum()}")
 
-# what the model sees: log, then standardized (as LogExpDataProcessor + UnitGaussianNormalizer)
-power = np.log(np.max(igf))  # power for decimal scaling
-igf_scaled = igf / 10**power
-igf_log = np.log(igf_scaled + EPS)
-#igf_log = igf_log[np.isfinite(igf_log)]
-igf_log_std = (igf_log - igf_log.mean()) / igf_log.std()
+# what the model sees: scaled per sample, then standardized (as SampleScaleDataProcessor)
+igf_hat_std = (igf_hat - igf_hat.mean()) / igf_hat.std()
 
 for data, title in [
     (igf, "raw igf distribution"),
-    (igf_log, "log_igf distribution"),
-    (igf_log_std, "standardized log_igf distribution"),
+    (igf_hat, "igf_hat distribution"),
+    (igf_hat_std, "standardized igf_hat distribution"),
 ]:
     plt.hist(data, bins=200, alpha=0.6)
     plt.errorbar(data.mean(), 0, xerr=data.std(), fmt="o", color="red", label="mean ± std")

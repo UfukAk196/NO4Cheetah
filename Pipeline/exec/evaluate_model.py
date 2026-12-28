@@ -40,6 +40,7 @@ import sys
 import h5py
 import pandas as pd
 import torch
+from cheetah.accelerator import SpaceChargeKick
 from neuralop.models import TFNO
 
 from scno.config import DATA, DATA_DIR, FIGURES_DIR, MODELS_DIR, SEED, TABLES_DIR
@@ -71,7 +72,7 @@ def main(bundle: str, run: str | None = None) -> int:
     if manifest.exists():
         print(f"Best checkpoint at epoch: {torch.load(manifest).get('epoch')}")
 
-    in_channels = 5
+    in_channels = 2  # rho + igf
     if model.in_channels != in_channels:
         raise ValueError(
             f"model has {model.in_channels} input channels,"
@@ -125,10 +126,15 @@ def main(bundle: str, run: str | None = None) -> int:
         fig.suptitle(f"{'Gaussian' if gaussian else 'Astra'} beam {i}: {source}")
         _save_figures({f"beam_{i}": fig}, save_dir=figures_dir)
 
+    sck = SpaceChargeKick(effect_length=torch.tensor(0.0))  # grid extents as in generate.py
+    extent = torch.stack([sck.grid_extent_x, sck.grid_extent_y, sck.grid_extent_tau])
     for res, dataset in datasets.items():
         for i in range(min(N_PLOTS, len(dataset))):
-            # as in generate._grid: cell_size = 2 * grid_dimensions / grid_shape
-            cell_size = 2 * dataset.grid_dimensions[i] / res
+            # (3,) in m, as in generate._grid. For Gaussian beams ``params`` holds the drawn
+            # sigmas, which the sampled beam meets up to noise; only the plot axes use this.
+            with h5py.File(dataset.data_path, "r") as f:
+                sigmas = torch.tensor([f["params"][k][i] for k in ("sigma_x", "sigma_y", "sigma_tau")])
+            cell_size = 2 * extent * sigmas / res
             item = dataset[i]
             with torch.no_grad():
                 pred = predict(model, torch.utils.data.default_collate([item]), data_processor)

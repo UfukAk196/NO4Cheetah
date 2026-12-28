@@ -40,7 +40,8 @@ else:
     device = "cpu"
     num_workers = 0
 
-# Data; input x = [rho, *DATA["input_params"]]. Normalization: every input channel and phi
+# Data; input x = [rho, igf]. Normalization: every sample in units of its own mean fields
+# (scno.data.dataset.scale_per_sample), then every input channel and phi
 # -> (field - mean) / std over the training samples and the grid (encode_input=True,
 # encode_output=True, encoding="channel-wise" are the defaults of load_cheetah_sc).
 train_loader, test_loaders, data_processor = load_cheetah_sc(

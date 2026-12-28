@@ -53,8 +53,8 @@ def test_file_contents_and_shapes(tmp_path, small_ranges):
 
     for kind, res, n in (("train", 16, 4), ("test", 16, 2), ("test", 32, 2)):
         with h5py.File(dataset_path(tmp_path, kind, res), "r") as f:
-            assert set(f.keys()) == {"rho", "phi", "grid_dimensions", "gamma", "params"}
-            for key in ("rho", "phi"):
+            assert set(f.keys()) == {"rho", "igf", "phi", "params"}
+            for key in ("rho", "igf", "phi"):
                 assert f[key].shape == (n, res, res, res), (key, f[key].shape)
                 assert f[key].dtype == np.float32
                 assert np.isfinite(f[key][:]).all()

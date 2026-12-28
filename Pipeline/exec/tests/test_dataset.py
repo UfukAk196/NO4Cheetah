@@ -1,9 +1,8 @@
 """Acceptance test for ``dataset.CheetahDataset`` (``CheetahH5Dataset`` per file).
 
 Checks that the .h5 files from ``generate`` load as 3D grids with the input channels
-``x = [rho, grid_dimensions (x, y, tau), gamma]`` (``IN_CHANNELS``), that the beam
-parameters become constant input channels standardized by the input normalizer, and that
-a minimal training step runs end to end.
+``x = [rho, igf]`` (``IN_CHANNELS``), that the per-sample scaling is independent of the
+batch and inverted exactly, and that a minimal training step runs end to end.
 """
 
 from __future__ import annotations
@@ -14,11 +13,12 @@ import torch
 from neuralop import LpLoss, Trainer
 from neuralop.models import TFNO
 from neuralop.training import AdamW
+from scipy.constants import epsilon_0
 
-from scno.data.dataset import ELECTRON_MASS_EV, CheetahDataset, load_cheetah_sc
+from scno.data.dataset import CheetahDataset, load_cheetah_sc, scale_per_sample
 from scno.data.generate import generate_cheetah_sc
 
-IN_CHANNELS = 5  # rho + grid_dimensions (x, y, tau) + gamma
+IN_CHANNELS = 2  # rho + igf
 
 
 def _make_data(tmp_path, ranges):
@@ -61,13 +61,42 @@ def test_input_channels(tmp_path, small_ranges):
     db = CheetahDataset(tmp_path, 4, [2, 2], 16, [16, 32]).train_db
     item = db[1]
     with h5py.File(db.data_path, "r") as f:
-        rho = torch.from_numpy(f["rho"][1])
-        expected = [*f["grid_dimensions"][1], f["params"]["energy"][1] / ELECTRON_MASS_EV]
+        # raw fields, scaled only by the data processor
+        assert torch.equal(item["x"][0], torch.from_numpy(f["rho"][1]))
+        assert torch.equal(item["x"][1], torch.from_numpy(f["igf"][1]))
 
-    # rho first (raw, logged only by the data processor), then constant channels
-    assert torch.equal(item["x"][0], rho)
-    for channel, value in zip(item["x"][1:], expected):
-        assert torch.allclose(channel, torch.full_like(channel, float(value)))
+
+def test_scale_per_sample(tmp_path, small_ranges):
+    _make_data(tmp_path, small_ranges)
+
+    ds = CheetahDataset(tmp_path, 8, [2, 2], 16, [16, 32])
+    processor = ds.data_processor.to("cpu")
+    batch = torch.utils.data.default_collate([ds.train_db[i] for i in range(8)])
+
+    # phi_scale is the corner potential of an evenly filled grid: rho_hat = 1 gives 1 there
+    x_hat, phi_scale = scale_per_sample(batch["x"])
+    phi_corner = batch["x"][:, :1].mean((2, 3, 4)) * batch["x"][:, 1:].double().sum((2, 3, 4))
+    assert torch.allclose(phi_scale.flatten().double(), phi_corner.flatten() / (4 * torch.pi * epsilon_0))
+    assert torch.allclose(x_hat.mean((2, 3, 4)), torch.ones(8, IN_CHANNELS), atol=1e-4)
+
+    # charge drops out of the input and comes back in phi
+    charged = scale_per_sample(batch["x"] * torch.tensor([3.0, 1.0]).view(1, 2, 1, 1, 1))
+    assert torch.allclose(charged[0], x_hat)
+    assert torch.allclose(charged[1], 3.0 * phi_scale)
+
+    # a perfect model output decodes to phi [V]; y stays in V in eval mode
+    processor.train()
+    z = processor.preprocess(dict(batch))["y"]
+    processor.eval()
+    sample = processor.preprocess(dict(batch))
+    phi, sample = processor.postprocess(z, sample)
+    assert torch.equal(sample["y"], batch["y"])
+    assert torch.allclose(phi, batch["y"], rtol=1e-4)
+
+    # the same beam looks the same to the model, alone or in a batch
+    for i in range(8):
+        alone = processor.preprocess({k: v[i : i + 1] for k, v in batch.items()})["x"]
+        assert torch.allclose(alone[0], sample["x"][i], atol=1e-5)
 
 
 @pytest.mark.parametrize(
@@ -92,7 +121,6 @@ def test_input_normalizer(tmp_path, small_ranges, encoding, stats_shape):
         x = ds.data_processor.preprocess(batch)["x"]
         mean, std = x.mean(dim=(0, 2, 3, 4)), x.std(dim=(0, 2, 3, 4))
         assert torch.allclose(mean, torch.zeros(IN_CHANNELS), atol=1e-4), mean
-        # constant channels: std over 8 samples (unbiased) vs. over 8 x 16^3 values
         assert torch.allclose(std, torch.ones(IN_CHANNELS), atol=0.1), std
 
 
