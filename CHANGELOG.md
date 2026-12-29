@@ -31,4 +31,5 @@
 ### 🐆 Other
 
 - Add project guidelines for AI agents (``AGENTS.md``)
+- Merge ``hist_raw.py``, ``hist_processed.py`` and ``hist_igf.py`` into ``exec/tests/hist.py``, which plots every input and output channel before and after preprocessing
 - Translate comments, docstrings and the README to English
