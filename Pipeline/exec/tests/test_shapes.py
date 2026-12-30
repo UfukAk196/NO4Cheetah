@@ -2,11 +2,10 @@
 
 Generates a small file (n=3, res 16) and prints and checks the shape of every
 component along the way from the .h5 file to the model input:
-- in the file:     rho/phi (N, res, res, res), grid_dimensions (N, 3), gamma (N,),
-                   params (N,) per key
-- one sample:      x = [rho, grid_dimensions, gamma] (5, res, res, res),
+- in the file:     rho/igf/phi (N, res, res, res), params (N,) per key
+- one sample:      x = [rho, igf] (2, res, res, res),
                    y = phi (1, res, res, res)
-- a batch:         (B, 5, res, res, res) in, (B, 1, res, res, res) out
+- a batch:         (B, 2, res, res, res) in, (B, 1, res, res, res) out
 
 Call with ``-s`` to see the printed table: pytest exec/tests/test_shapes.py -s
 """
@@ -20,7 +19,7 @@ from scno.data.dataset import CheetahDataset
 
 N, RES = 3, 16
 PARAM_KEYS = ("sigma_x", "sigma_y", "sigma_tau", "energy")
-IN_CHANNELS = 5  # rho + grid_dimensions (x, y, tau) + gamma
+IN_CHANNELS = 2  # rho + igf
 
 
 def test_component_shapes(tmp_path, small_ranges):
@@ -35,17 +34,15 @@ def _check_file(f, item, ds):
     rows = [
         ("rho  file", f["rho"].shape),
         ("phi  file", f["phi"].shape),
-        ("grid_dimensions  file", f["grid_dimensions"].shape),
-        ("gamma  file", f["gamma"].shape),
+        ("igf  file", f["igf"].shape),
         *((f"{k}  file", params[k].shape) for k in PARAM_KEYS),
-        ("x = [rho, grid_dimensions, gamma]  sample", tuple(item["x"].shape)),
+        ("x = [rho, igf]  sample", tuple(item["x"].shape)),
         ("y = phi  sample", tuple(item["y"].shape)),
     ]
 
     assert f["rho"].shape == (N, RES, RES, RES)
     assert f["phi"].shape == (N, RES, RES, RES)
-    assert f["grid_dimensions"].shape == (N, 3)
-    assert f["gamma"].shape == (N,)
+    assert f["igf"].shape == (N, RES, RES, RES)
     for k in PARAM_KEYS:
         assert params[k].shape == (N,), k
         assert params[k][0] > 0, k

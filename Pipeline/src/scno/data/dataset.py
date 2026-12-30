@@ -2,31 +2,46 @@ from pathlib import Path
 from typing import List, Union
 
 import h5py
-import numpy as np
 import torch
-from scipy.constants import c, e, m_e
+from scipy.constants import epsilon_0
 from torch.utils.data import DataLoader
 from neuralop.data.datasets.hdf5_dataset import H5pyDataset
 from neuralop.data.transforms.data_processors import DefaultDataProcessor
 from neuralop.data.transforms.normalizers import UnitGaussianNormalizer
 
 from scno.config import DATA_DIR
-from scno.utils.common import EPS
 
 from .generate import dataset_path, generate_cheetah_sc
 
-ELECTRON_MASS_EV = m_e * c**2 / e  # as cheetah's ``Species("electron").mass_eV``
 
-# log and exp rho and phi respectively for pre- and postprocessing
-def _log(data):   # rho >= 0
-    return torch.log(data + EPS)
+def scale_per_sample(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(x_hat, phi_scale)``: every sample in units of its own mean fields.
 
-def _exp(data):
-    return torch.exp(data)
+    The potential is ``phi = 1 / (4 pi eps0) * sum_j rho_j * igf_(i-j)`` (Hockney
+    convolution in ``SpaceChargeKick``), i.e. linear in rho and in the IGF. Dividing
+
+        rho_hat = rho / mean(rho),  igf_hat = igf / mean(igf),  phi_hat = phi / phi_scale,
+        phi_scale = mean(rho) * sum(igf) / (4 pi eps0)
+
+    leaves ``phi_hat_i = 1/N^3 * sum_j rho_hat_j * igf_hat_(i-j)``: charge, beam size and
+    cell volume cancel, so the model only learns the shape. Under grid refinement the
+    IGF of a cell shrinks with the cell volume while the number of cells grows, so all
+    three stay fixed up to discretization, except the IGF cell at the origin.
+    ``phi_scale`` is the potential in the grid corner if the charge filled the grid evenly.
+
+    :param x: ``[rho, igf]`` of shape (B, 2, nx, ny, nz), rho in C/m^3, igf in m^2.
+    :return: ``[rho_hat, igf_hat]`` of the shape of ``x``, dimensionless, and
+        ``phi_scale`` of shape (B, 1, 1, 1, 1) in V.
+    """
+    mean = x.mean(dim=(2, 3, 4), keepdim=True)
+    num_cells = x[0, 0].numel()
+    phi_scale = mean[:, :1] * mean[:, 1:] * num_cells / (4 * torch.pi * epsilon_0)
+    return x / mean, phi_scale
+
 
 class CheetahH5Dataset(H5pyDataset):
-    """One .h5 file of ``generate.py``: sample ``{"x": [rho, cell_size, gamma], "y": phi}``, of
-    shapes (5, res, res, res) and (1, res, res, res), i.e. with the channel dim the
+    """One .h5 file of ``generate.py``: sample ``{"x": [rho, igf], "y": phi}``, of
+    shapes (2, res, res, res) and (1, res, res, res), i.e. with the channel dim the
     model expects.
 
     neuralop's ``H5pyDataset`` is written for 2D data: its ``resolution`` argument only
@@ -40,9 +55,8 @@ class CheetahH5Dataset(H5pyDataset):
         with h5py.File(str(data_path), "r") as f:
             n = n_samples or f["rho"].shape[0]
             self.rho = torch.tensor(f["rho"][:n], dtype=torch.float32)
+            self.igf = torch.tensor(f["igf"][:n], dtype=torch.float32)
             self.phi = torch.tensor(f["phi"][:n], dtype=torch.float32)
-            self.grid_dimensions = torch.tensor(f["grid_dimensions"][:n], dtype=torch.float32)
-            self.gamma = torch.tensor(f["gamma"][:n], dtype=torch.float32)
         self.n_samples = n
 
     def __len__(self):
@@ -50,15 +64,14 @@ class CheetahH5Dataset(H5pyDataset):
 
     def __getitem__(self, idx):
         rho = self.rho[idx].unsqueeze(0)
+        igf = self.igf[idx].unsqueeze(0)
         phi = self.phi[idx].unsqueeze(0)
-        grid_dimensions = self.grid_dimensions[idx][:, None, None, None].expand(-1, *rho.shape[1:])
-        gamma = self.gamma[idx].reshape(1, 1, 1, 1).expand(1, *rho.shape[1:])
-        return {"x": torch.cat([rho, grid_dimensions, gamma]), "y": phi}
+        return {"x": torch.cat([rho, igf]), "y": phi}
 
 class CheetahDataset:
     """
     CheetahDataset stores data from the Cheetah simulation: input is the 3D charge
-    density rho plus 3D-grid_dimensions and gamma as constant channels,
+    density rho and the integrated Green function igf (first octant),
     output the 3D potential phi, all on the same (res, res, res) grid, in physical units
     as written by ``generate.py``.
 
@@ -135,27 +148,21 @@ class CheetahDataset:
             path = dataset_path(root_dir, "test", res)
             self._test_dbs[res] = CheetahH5Dataset(path, n_samples=n_test)
 
-        # Normalization (neuralop UnitGaussianNormalizer): z = (field - mean) / std, with
-        # mean/std fitted on the training data only. The DataProcessor applies it to x
+        # Normalization: ``scale_per_sample``, then z = (field - mean) / std (neuralop
+        # UnitGaussianNormalizer) with mean/std fitted on the training data only. The DataProcessor applies it to x
         # (encode_input) before the model and, in training, to y (encode_output); in eval
         # mode it decodes the model output back to phi [V].
         in_normalizer = out_normalizer = None
         if encode_input or encode_output:
-            with h5py.File(train_path, "r") as f:
-                rho_train = _log(torch.from_numpy(f["rho"][:n_train]).unsqueeze(channel_dim))
-                grid_dimensions_train = torch.from_numpy(f["grid_dimensions"][:n_train])[:, :, None, None, None].expand(-1, -1, *rho_train.shape[2:])
-                #DONE: grid_dimensions statt cell_size verwended, da wenn Auflösung erhöht wurde, phi proportional verkleinert, was Modell bei Zero-Shot nicht berücksichtigt
-                gamma_train = torch.from_numpy(f["gamma"][:n_train])[:, None, None, None, None].expand(-1, 1, *rho_train.shape[2:])
-                
-                x_train = torch.cat([rho_train, grid_dimensions_train, gamma_train], dim=channel_dim)
-                
-                y_train = _log(torch.from_numpy(f["phi"][:n_train]).unsqueeze(channel_dim))
+            db = self._train_db
+            x_train, phi_scale = scale_per_sample(torch.stack([db.rho, db.igf], dim=1))
+            y_train = db.phi.unsqueeze(1) / phi_scale
         if encode_input:
             in_normalizer = self._fit_normalizer(x_train, encoding, channel_dim)
         if encode_output:
             out_normalizer = self._fit_normalizer(y_train, encoding, channel_dim)
 
-        self._data_processor = LogExpDataProcessor(
+        self._data_processor = SampleScaleDataProcessor(
             in_normalizer=in_normalizer, out_normalizer=out_normalizer
         )
 
@@ -192,19 +199,21 @@ class CheetahDataset:
     def data_processor(self):
         return self._data_processor
 
-class LogExpDataProcessor(DefaultDataProcessor):
+class SampleScaleDataProcessor(DefaultDataProcessor):
+    """``scale_per_sample`` before and its inverse after neuralop's z-score. ``x``
+    (B, 2, nx, ny, nz) and ``y`` (B, 1, nx, ny, nz) come in physical units; in ``eval``
+    mode the output is returned in V and ``y`` stays untouched in V."""
+
     def preprocess(self, data_dict, batched=True):
-        # the normalizers are fitted on log rho / log phi, so log here before normalizing
-        x = data_dict["x"]
-        data_dict["x"] = torch.cat([_log(x[:, :1]), x[:, 1:]], dim=1)
-        data_dict["y"] = _log(data_dict["y"])
+        data_dict["x"], data_dict["phi_scale"] = scale_per_sample(data_dict["x"].to(self.device))
+        if self.training:
+            data_dict["y"] = data_dict["y"].to(self.device) / data_dict["phi_scale"]
         return super().preprocess(data_dict, batched)
 
     def postprocess(self, output, data_dict):
-        output, data_dict = super().postprocess(output, data_dict)  # z-score -> log phi
+        output, data_dict = super().postprocess(output, data_dict)  # z-score -> phi_hat
         if not self.training:
-            output = _exp(output)                 # log phi -> phi [V]
-            data_dict["y"] = _exp(data_dict["y"])  # y is log phi in eval mode
+            output = output * data_dict["phi_scale"]  # phi_hat -> phi [V]
         return output, data_dict
 
 
