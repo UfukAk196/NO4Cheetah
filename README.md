@@ -21,7 +21,7 @@ The aim is an overridden method in Cheetah, i.e. a `SpaceChargeKick` subclass th
 > and evaluates that operator end to end: data generation from Cheetah, a
 > [`neuraloperator`](https://neuraloperator.github.io) **TFNO**, and the evaluation of
 > potential and force. The focus right now is the operator itself — the data
-> representation (log + z-score, beam parameters as input channels) and the
+> representation (per-sample scaling + z-score, IGF as input channel) and the
 > hyperparameters.
 
 ---
@@ -48,14 +48,14 @@ Pipeline/
 ├── src/scno/
 │   ├── config.py             paths and the global seed
 │   ├── data/
-│   │   ├── generate.py       draw beam parameters and write HDF5 (ρ, φ) directly from
+│   │   ├── generate.py       draw beam parameters and write HDF5 (ρ, IGF, φ) directly from
 │   │   │                     Cheetah's SpaceChargeKick; DEFAULT_RANGES
-│   │   └── dataset.py        CheetahDataset / load_cheetah_sc: log + z-score, beam
-│   │                         parameters as constant input channels
+│   │   └── dataset.py        CheetahDataset / load_cheetah_sc: input [ρ, IGF],
+│   │                         per-sample scaling + z-score
 │   ├── evaluate.py           rel. L2 of φ and of the force, plus plots (projections,
 │   │                         central cuts, loss curves)
 │   └── utils/
-│       └── common.py         run IDs (<date>_<NN>), EPS, print helper
+│       └── common.py         run IDs (<date>_<NN>), print helper
 ├── exec/
 │   ├── train_model.py        training run (TFNO + neuralop Trainer); hyperparameters at the top
 │   ├── evaluate_model.py     evaluation run of the saved model
@@ -141,7 +141,7 @@ every run gets its own individual ID `<YYYY-MM-DD>_<NN>`, where `<NN>` is an ite
 
 Generated automatically on the first training run if files are missing. One HDF5 file per
 resolution in `data/`, i.e. `data/cheetah_sc_train_{res}.h5` and
-`data/cheetah_sc_test_{res}.h5`. The files hold the physical fields ρ [C/m³] and φ [V], plus a `params` group (samples from `scno.data.generate.DEFAULT_RANGES`) that makes every beam reproducible. These `params` are `sigma_x`, `sigma_y`, `sigma_tau`, `energy`, `total_charge` and `n_particles`.
+`data/cheetah_sc_test_{res}.h5`. The files hold the physical fields ρ [C/m³], the integrated Green function IGF [m²] and φ [V], plus a `params` group (samples from `scno.data.generate.DEFAULT_RANGES`) that makes every beam reproducible. These `params` are `sigma_x`, `sigma_y`, `sigma_tau`, `energy`, `total_charge` and `n_particles`.
 
 ### 2. Train
 
@@ -150,9 +150,16 @@ python exec/train_model.py      # on Maxwell: sbatch scripts/train-script.sh
 ```
 
 Trains a `neuralop` **TFNO** with the neuralop `Trainer`. The model input is
-`x = [ρ, *DATA["input_params"]]` — the density plus one constant channel per beam
-parameter (`sigma_x, sigma_y, sigma_tau, gamma` by default); the target is φ. The run
-writes:
+`x = [ρ, IGF]`, the target is φ. Because φ is linear in ρ and in the IGF (Qiang et al. 2006),
+`scale_per_sample` in [`dataset.py`](Pipeline/src/scno/data/dataset.py) divides every sample
+by its own means before the z-score, and multiplies the prediction by `s` again afterwards:
+
+```
+ρ_hat = ρ / mean(ρ)     IGF_hat = IGF / mean(IGF)     φ_hat = φ / s
+s     = mean(ρ) · sum(IGF) / (4πε₀)   [V]
+```
+
+The run writes:
 
 - `outputs/models/final_model_*`: the best "32_h1" epoch as a neuralop checkpoint
   (state dict + init kwargs), rebuilt with `TFNO.from_checkpoint`

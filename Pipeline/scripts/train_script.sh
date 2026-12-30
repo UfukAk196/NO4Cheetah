@@ -12,6 +12,8 @@
 
 # usage, from Pipeline/ (logs go to scripts/, relative to the submit dir):
 #    sbatch scripts/train_script.sh
+#    sbatch scripts/train_script.sh retrain # retrain outputs/models/final_model
+
 
 source /etc/profile.d/modules.sh
 module purge
@@ -30,4 +32,4 @@ export MPLBACKEND=Agg               # headless matplotlib: plt.show() must not b
 cd "$SLURM_SUBMIT_DIR"             # run from the submit dir, so the relative paths below resolve
 [ -f exec/train_model.py ] || { echo "Submit from Pipeline/: sbatch scripts/train_script.sh" >&2; exit 1; }
 
-"$PY" exec/train_model.py      # train, generating missing data first
+"$PY" exec/train_model.py "$@"     # train, generating missing data first
