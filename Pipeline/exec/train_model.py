@@ -110,7 +110,6 @@ def main(b_retrain: bool = False, b_scheduler: bool = False) -> int:
     eval_losses = {"h1": h1loss, "l2": l2loss}      # to check, whether gradients pay more into h1loss or not
     
     epochs = 2000  # TODO: initial goal: 10000; better 2000, since overfitting starts after 2500 (for 1000:250 datas); more epochs possible with more data
-    eval_intv_div = 10 if epochs < 10000 else 100 # log every x epochs
     
     print("\n### MODEL ###\n", model)
     print("\n### OPTIMIZER ###\n", optimizer)
@@ -127,7 +126,7 @@ def main(b_retrain: bool = False, b_scheduler: bool = False) -> int:
         device=device,
         data_processor=data_processor,
         wandb_log=False,  # Enable Weights & Biases logging for this tutorial
-        eval_interval=epochs//eval_intv_div,
+        eval_interval=100,
         use_distributed=False,  # Single GPU/CPU training
         verbose=True,  # Print training progress
     )
