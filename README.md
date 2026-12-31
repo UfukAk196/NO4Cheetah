@@ -55,12 +55,14 @@ Pipeline/
 │   ├── evaluate.py           rel. L2 of φ and of the force, plus plots (projections,
 │   │                         central cuts, loss curves)
 │   └── utils/
-│       └── common.py         run IDs (<date>_<NN>), print helper
+│       ├── common.py         run IDs (<date>_<NN>), print helper
+│       └── profiling.py      time and memory of SpaceChargeKick per block
 ├── exec/
 │   ├── train_model.py        training run (TFNO + neuralop Trainer); hyperparameters at the top
 │   ├── evaluate_model.py     evaluation run of the saved model
 │   ├── tune_model.py         distributed Optuna search (create / generate / work / report)
-│   ├── tests/                pytest (dataset, generate, shapes)
+│   ├── profiler.ipynb        profiling of SpaceChargeKick (CPU and GPU), writes to tables/profiling/<RUN>/
+│   ├── tests/                pytest (dataset, generate, profiling, shapes)
 │   └── tutorials/            cheetah_test, neuralop_test
 ├── scripts/                  Slurm scripts (train-script.sh, tune-script.sh) and their .out/.err logs
 ├── data/                     generated HDF5 datasets (git-ignored)

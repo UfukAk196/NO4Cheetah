@@ -40,12 +40,11 @@ import sys
 import h5py
 import pandas as pd
 import torch
-from cheetah.accelerator import SpaceChargeKick
 from neuralop.models import TFNO
 
 from scno.config import DATA, DATA_DIR, FIGURES_DIR, MODELS_DIR, SEED, TABLES_DIR
 from scno.data.dataset import CheetahH5Dataset, load_cheetah_sc
-from scno.data.generate import _build_beam, _build_astra_beam, generate_astra
+from scno.data.generate import _build_beam, _build_kick, generate_astra
 from scno.evaluate import _save_figures, evaluate, plot_central_cut, plot_field_comparison, predict
 from scno.utils.common import existing_runs
 
@@ -130,12 +129,12 @@ def main(bundle: str, run: str | None = None) -> int:
             torch.manual_seed(SEED + 1 + i)
             beam = _build_beam(params)
         else:
-            beam = _build_astra_beam(DATA_DIR / "astra" / bundle / source)
+            beam = _build_beam(DATA_DIR / "astra" / bundle / source, "from_astra")
         fig, _ = beam[0].plot_distribution(dimensions=("x", "y", "tau"))
         fig.suptitle(f"{'Gaussian' if gaussian else 'Astra'} beam {i}: {source}")
         _save_figures({f"beam_{i}": fig}, save_dir=figures_dir)
 
-    sck = SpaceChargeKick(effect_length=torch.tensor(0.0))  # grid extents as in generate.py
+    sck = _build_kick()  # grid extents as in generate.py
     extent = torch.stack([sck.grid_extent_x, sck.grid_extent_y, sck.grid_extent_tau])
     for res, dataset in datasets.items():
         for i in range(min(N_PLOTS, len(dataset))):

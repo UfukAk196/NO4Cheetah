@@ -56,21 +56,39 @@ def _draw_params(rng: np.random.Generator, ranges: dict) -> dict:
     return p
 
 
-def _build_beam(params: dict) -> ParticleBeam:
-    """Beam (batch (1,)) of one sample; seed ``torch`` before for a reproducible beam."""
-    return ParticleBeam.from_parameters(
-        num_particles=int(params["n_particles"]),
-        sigma_x=torch.tensor([float(params["sigma_x"])]),
-        sigma_y=torch.tensor([float(params["sigma_y"])]),
-        sigma_tau=torch.tensor([float(params["sigma_tau"])]),
-        energy=torch.tensor([float(params["energy"])]),
-        total_charge=torch.tensor([float(params["total_charge"])]),
-    )
+def _build_beam(
+    params: dict | str | Path, kind: str = "from_parameters", device: str | None = None
+) -> ParticleBeam:
+    """Beam with batch dim (1,), which ``_simulate`` expects: particles
+    (1, num_particles, 7). Seed ``torch`` before for a reproducible beam.
 
-def _build_astra_beam(path: Path) -> ParticleBeam:
-    """Beam (batch (1,)) of one Astra file. ``from_astra`` returns an unbatched beam
-    (particles (num_particles, 7)); ``[None]`` adds the batch dim ``_simulate`` expects."""
-    return ParticleBeam.from_astra(str(path))[None]
+    :param params: ``n_particles`` plus the scalar arguments of the constructor ``kind``, or
+        the path of a beam file.
+    :param kind: Name of the ``ParticleBeam`` constructor: ``from_parameters``,
+        ``from_twiss``, ``uniform_3d_ellipsoid`` or ``make_linspaced`` for a dict,
+        ``from_astra`` or ``from_elegant`` for a path.
+    """
+    build = getattr(ParticleBeam, kind)
+    if not isinstance(params, dict):
+        return build(str(params))[None].to(device)
+    tensors = {k: torch.tensor([float(v)]) for k, v in params.items() if k != "n_particles"}
+    return build(num_particles=int(params["n_particles"]), **tensors).to(device)
+
+
+def _build_kick(
+    effect_length: float | torch.Tensor = 0.0,
+    kick_class: type[SpaceChargeKick] = SpaceChargeKick,
+    device: str | None = None,
+    **kwargs,
+) -> SpaceChargeKick:
+    """Space charge kick; everything not given keeps Cheetah's default.
+
+    :param effect_length: Length in m; irrelevant (0.0) if only the fields are needed.
+    :param kick_class: ``SpaceChargeKick`` or a subclass of it.
+    :param kwargs: Further arguments of ``kick_class``, e.g. ``grid_shape`` or ``name``.
+    """
+    return kick_class(torch.as_tensor(effect_length), **kwargs).to(device)
+
 
 def _grid(beam: ParticleBeam, sck: SpaceChargeKick) -> tuple[torch.Tensor, torch.Tensor]:
     """(grid_dimensions, cell_size), both (1, 3), as in ``SpaceChargeKick.track``."""
@@ -118,7 +136,7 @@ def _write_split(
     drawn within ``ranges``, or, if ``astra_files`` is given, one beam per Astra file
     (then ``seed`` and ``ranges`` are unused, and a ``source`` dataset holds the file
     names in sample order)."""
-    sck = SpaceChargeKick(effect_length=torch.tensor(0.0), grid_shape=(res, res, res))
+    sck = _build_kick(grid_shape=(res, res, res))
     rng = np.random.default_rng(seed)
 
     _rho = torch.empty((n, res, res, res), dtype=torch.float32)
@@ -135,7 +153,7 @@ def _write_split(
             torch.manual_seed(seed + i)  # reproducible beam per sample
             beam = _build_beam(p)
         else:
-            beam = _build_astra_beam(astra_files[i])
+            beam = _build_beam(astra_files[i], "from_astra")
             # nothing is drawn: record the parameters measured on the Astra beam instead
             p = {k: float(getattr(beam, k)) for k in _LOG_UNIFORM_KEYS}
             p["n_particles"] = beam.num_particles
